@@ -341,6 +341,99 @@ class Notion:
         return {"pages": made}
 
 
+# ---------------- lecture d'une page : blocs -> Markdown Notion ----------------
+def md_rich(rt):
+    """rich_text de l'API -> texte avec les balises de couleur et de style du Markdown Notion."""
+    out = []
+    for r in rt or []:
+        if r.get("type") == "equation":
+            out.append("$" + r.get("equation", {}).get("expression", "") + "$")
+            continue
+        t = r.get("plain_text", "").replace("<", "&lt;").replace(">", "&gt;")
+        a = r.get("annotations") or {}
+        if a.get("code"):
+            t = "`" + t + "`"
+        if a.get("bold"):
+            t = "<b>" + t + "</b>"
+        if a.get("italic"):
+            t = "<i>" + t + "</i>"
+        c = a.get("color") or "default"
+        if c != "default":
+            t = f'<span color="{c.replace("_background", "_bg")}">' + t + "</span>"
+        out.append(t)
+    return "".join(out).replace("\n", "<br />")
+
+
+class Reader:
+    """Lit une page Notion et la rend dans le format de l'outil notion-fetch du connecteur claude.ai."""
+
+    MAX_BLOCKS = 2000
+
+    def __init__(self, notion):
+        self.n, self.count = notion, 0
+
+    def children(self, block_id):
+        cursor, items = None, []
+        while True:
+            q = f"/blocks/{block_id}/children?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")
+            res = self.n.req("GET", q)
+            items += res.get("results", [])
+            self.count += len(res.get("results", []))
+            if not res.get("has_more") or self.count > self.MAX_BLOCKS:
+                return items
+            cursor = res.get("next_cursor")
+
+    def render(self, block_id, depth=0):
+        lines, num = [], 0
+        for b in self.children(block_id):
+            t = b.get("type")
+            body = b.get(t) or {}
+            pre = "\t" * depth
+            txt = md_rich(body.get("rich_text"))
+            col = body.get("color") or "default"
+            col_attr = f' color="{col.replace("_background", "_bg")}"' if col != "default" else ""
+            num = num + 1 if t == "numbered_list_item" else 0
+            if t in ("heading_1", "heading_2", "heading_3"):
+                lvl = t[-1]
+                lines.append(f"{pre}<h{lvl}{col_attr}>{txt}</h{lvl}>")
+            elif t == "paragraph":
+                lines.append(pre + txt if txt else "")
+            elif t == "bulleted_list_item":
+                lines.append(f"{pre}- {txt}")
+            elif t == "numbered_list_item":
+                lines.append(f"{pre}{num}. {txt}")
+            elif t == "to_do":
+                lines.append(f"{pre}- [{'x' if body.get('checked') else ' '}] {txt}")
+            elif t in ("callout", "quote", "toggle"):
+                lines.append(pre + txt)
+            elif t == "equation":
+                lines.append(f"{pre}$$ {body.get('expression', '')} $$")
+            elif t == "code":
+                lines.append(pre + "```\n" + "".join(r.get("plain_text", "") for r in body.get("rich_text", [])) + "\n```")
+            elif t == "child_page":
+                pid = b["id"].replace("-", "")
+                lines.append(f'{pre}<page url="https://www.notion.so/{pid}">{body.get("title", "Sous-page")}</page>')
+            elif t == "table_row":
+                lines.append(pre + "| " + " | ".join(md_rich(c) for c in body.get("cells", [])) + " |")
+            elif t == "divider":
+                lines.append(pre + "---")
+            # enfants (listes imbriquées, contenu des encadrés, sections dépliantes, lignes de tableau…)
+            if b.get("has_children") and t not in ("child_page", "child_database") and self.count <= self.MAX_BLOCKS and depth < 6:
+                sub = self.render(b["id"], depth + 1 if t not in ("table", "column_list", "column", "synced_block") else depth)
+                if sub:
+                    lines.append(sub)
+        return "\n".join(lines)
+
+    def fetch(self, page_id):
+        page = self.n.req("GET", f"/pages/{page_id}")
+        title = ""
+        for prop in (page.get("properties") or {}).values():
+            if prop.get("type") == "title":
+                title = "".join(t.get("plain_text", "") for t in prop.get("title", []))
+        body = self.render(page_id)
+        return {"title": title, "url": page.get("url", ""), "text": f"<page>\n<content>\n{body}\n</content>\n</page>"}
+
+
 def call_tool(token, tool, args):
     """Imite les outils du connecteur Notion de claude.ai. Renvoie le « payload » attendu par la page."""
     n = Notion(token)
@@ -351,6 +444,12 @@ def call_tool(token, tool, args):
         if not parent:
             raise NotionError("tool_error", "Page parente manquante.")
         return n.create_pages(parent, args.get("pages") or [])
+    if tool == "notion-fetch":
+        pid = str(args.get("id") or "")
+        m = re.search(r"([0-9a-f]{32})", pid.replace("-", ""), re.I)
+        if not m:
+            raise NotionError("tool_error", "Page Notion introuvable : " + pid)
+        return Reader(n).fetch(m.group(1))
     if tool == "notion-update-page":
         if args.get("command") != "insert_content":
             raise NotionError("tool_error", "Commande Notion non prise en charge : " + str(args.get("command")))
