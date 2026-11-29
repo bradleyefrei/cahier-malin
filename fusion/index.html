@@ -402,6 +402,14 @@ h2[style*=Archivo]{font-family:'Plus Jakarta Sans',Inter,sans-serif!important;le
 .subjects .clist{display:flex;flex-direction:column;gap:10px}
 .subjects .card{width:100%}
 @media (max-width:640px){.subjects .subject{flex-basis:82vw}}
+/* corbeille sur chaque cours (visible au survol, toujours visible au clavier et sur écran tactile) */
+.cwrap{position:relative}
+.cdel{position:absolute;top:8px;right:8px;min-width:32px;height:32px;padding:0 8px;border-radius:10px;border:1px solid var(--bd);background:var(--panel);color:var(--muted);cursor:pointer;font:600 13px Inter,sans-serif;opacity:0;transition:opacity .15s}
+.cwrap:hover .cdel,.cdel:focus-visible,.cdel.armed{opacity:1}
+.cdel:hover{color:var(--danger);border-color:var(--danger)}
+.cdel.armed{background:var(--danger);border-color:var(--danger);color:#fff}
+@media (hover:none){.cdel{opacity:1}}
+.cwrap .card{padding-right:48px}
 .nfl{display:grid;gap:6px;margin:12px 0 0;max-height:420px;overflow:auto}
 .nfi{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border:1px solid var(--bd);border-radius:12px;background:var(--bg);cursor:pointer}
 .nfi:hover{border-color:var(--violet2)}
@@ -1360,7 +1368,7 @@ function renderHome(){
     const g={};S.courses.slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')||(b.updatedAt||0)-(a.updatedAt||0)).forEach(c=>{(g[c.subject||'Divers']=g[c.subject||'Divers']||[]).push(c)});
     h+='<div class="subjects">';
     Object.keys(g).sort((a,b)=>a.localeCompare(b,'fr')).forEach(k=>{
-      h+=`<div class="subject"><h2>${escH(k)} <small>${g[k].length} cours</small></h2><div class="clist">${g[k].map(c=>`<button class="card" data-open="${escH(c.id)}"><span class="small muted">${escH(niceDate(c.createdAt))}</span><strong>${escH(c.title||'Cours sans titre')}</strong><span class="pills">${coursePills(c)}</span></button>`).join('')}</div></div>`;
+      h+=`<div class="subject"><h2>${escH(k)} <small>${g[k].length} cours</small></h2><div class="clist">${g[k].map(c=>`<div class="cwrap"><button class="card" data-open="${escH(c.id)}"><span class="small muted">${escH(niceDate(c.createdAt))}</span><strong>${escH(c.title||'Cours sans titre')}</strong><span class="pills">${coursePills(c)}</span></button><button class="cdel" data-delcard="${escH(c.id)}" title="Supprimer ce cours" aria-label="Supprimer le cours ${escH(c.title||'sans titre')}">🗑</button></div>`).join('')}</div></div>`;
     });
     h+='</div>';
   }
@@ -1376,7 +1384,7 @@ function renderCourse(){
   const tabs=[['cours','Le cours'],['fiches','Fiches'],['flashcards','Flashcards'],['quiz','Quiz'],['methodes','Méthodes']];
   let h=`<div class="wrap"><a class="btn ghost" href="#cours" style="display:inline-flex;align-items:center">← Mes cours</a>
   <div class="head"><span class="label">${escH(c.subject||'Matière à préciser')} · ${escH(niceDate(c.createdAt))}${c.minutes?' · '+Math.round(c.minutes)+' min enregistrées':''}</span><h1>${escH(c.title||'Cours sans titre')}</h1><div class="pills">${coursePills(c)}</div>
-  <div class="row"><button class="btn" data-edit>✏️ Modifier</button><button class="btn" data-send>📤 Envoyer vers Notion</button><button class="btn" data-exam>📅 ${c.examDate?'Changer la date du contrôle':'Date du contrôle'}</button>${c.kit?'<button class="btn" data-kit>🔄 Refaire les révisions</button>':''}</div></div>
+  <div class="row"><button class="btn" data-edit>✏️ Modifier</button><button class="btn" data-send>📤 Envoyer vers Notion</button><button class="btn" data-exam>📅 ${c.examDate?'Changer la date du contrôle':'Date du contrôle'}</button>${c.kit?'<button class="btn" data-kit>🔄 Refaire les révisions</button>':''}<button class="btn danger" data-del>🗑️ Supprimer ce cours</button></div></div>
   <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${S.tab===k}" class="${S.tab===k?'on':''}" data-tab="${k}">${l}</button>`).join('')}</div>`;
   if(S.tab==='cours')h+=courseView(c);
   else if(!c.kit)h+=`<div class="empty"><h2>Révisions pas encore préparées</h2><p class="muted">L'IA crée à partir de ton cours des fiches, des flashcards, un quiz, des moyens mnémotechniques et une carte mentale. Avec une date de contrôle, le planning du soir se remplit aussi.</p><div class="row"><button class="btn main" data-exam>Donner la date du contrôle</button><button class="btn" data-kit>Préparer sans date</button></div></div>`;
@@ -1484,6 +1492,20 @@ document.addEventListener('click',e=>{
     t.dataset.armed='1';t.textContent='Confirmer : supprimer définitivement';setTimeout(()=>{if(t.isConnected){delete t.dataset.armed;t.textContent='Supprimer ce cours'}},4000);
   }
 });
+/* supprimer un cours depuis Mes cours : 1er clic = demande de confirmation, 2e clic = suppression */
+function deleteCourse(c){
+  clearTimeout(timers[c.id]);clearTimeout(expT[c.id]);Store.del(c.id);trashFolder(c);
+  S.courses=S.courses.filter(x=>x!==c);if(editing===c)editing=null;
+  toast((D.full&&c.folder?'Cours supprimé. Son dossier est dans Mes cours\\_Corbeille.':'Cours supprimé.')+(c.notion&&c.notion.url?' Sa page Notion n\'est pas supprimée.':''),'');
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-delcard]');if(!b)return;
+  e.preventDefault();e.stopPropagation();
+  const c=S.courses.find(x=>x.id===b.dataset.delcard);if(!c)return;
+  if(b.dataset.armed){deleteCourse(c);renderHome();return}
+  b.dataset.armed='1';b.classList.add('armed');b.textContent='Supprimer ?';b.title='Clique encore pour supprimer définitivement';
+  setTimeout(()=>{if(b.isConnected&&b.dataset.armed){delete b.dataset.armed;b.classList.remove('armed');b.textContent='🗑';b.title='Supprimer ce cours'}},4000);
+},true);
 document.addEventListener('change',e=>{
   const t=e.target;if(!t.matches('.slot input[type=checkbox]'))return;
   const c=S.courses.find(x=>x.id===t.dataset.cid);if(!c)return;
