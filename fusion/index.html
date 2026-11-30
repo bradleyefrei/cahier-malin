@@ -1359,7 +1359,7 @@ function renderHome(){
   const el=$('#v-cours');let h='<div class="wrap">';
   const t=buildPlan().find(p=>p.date===today());
   if(t)h+=`<div class="tonight"><span class="label">Ce soir · 21:00 – 23:00</span><h2>${t.slots.length} séance${t.slots.length>1?'s':''} de 25 min</h2><ol>${t.slots.map(s=>`<li>${s.from} · ${escH(TASKS[s.type].label)} — ${escH(s.c.title||s.c.subject||'')}</li>`).join('')}</ol><p style="margin:10px 0 0"><a href="#planning">Voir le planning →</a></p></div>`;
-  h+=`<div class="row between" style="margin:8px 0"><h2 style="font:800 26px Archivo,sans-serif;margin:0">Mes cours</h2><span class="row">${window.pywebview?'<button class="btn" data-import>📥 Importer des cours</button>':''}<a class="btn" href="#flashcards-notion">🃏 Flashcards depuis Notion</a><button class="btn main" data-new>+ Nouveau cours</button></span></div>`;
+  h+=`<div class="row between" style="margin:8px 0"><h2 style="font:800 26px Archivo,sans-serif;margin:0">Mes cours</h2><span class="row">${window.__CM?'<button class="btn" data-import>📥 Importer des cours</button>':''}<a class="btn" href="#flashcards-notion">🃏 Flashcards depuis Notion</a><button class="btn main" data-new>+ Nouveau cours</button></span></div>`;
   if(S.loaded&&!notionRoot())h+=`<div class="note">Bienvenue ! Pour envoyer tes cours dans <b>ton</b> Notion, choisis ta page et tes matières. <a href="#reglages">Configurer mon Notion →</a></div>`;
   if(S.loaded&&S.courses.length)h+=`<p class="small muted" style="margin:4px 0 0">${escH(autoLine())}</p>`;
   if(!S.loaded)h+='<p class="muted">Chargement de tes cours…</p>';

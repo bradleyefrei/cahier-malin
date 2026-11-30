@@ -15,19 +15,21 @@
   const pageId = url => { const m = String(url || "").match(/([0-9a-f]{32})(?:[?#]|$)/i); return m ? m[1] : null; };
 
   function pending() {
-    if (typeof S === "undefined" || !S.loaded) return { send: [], kits: [] };
+    if (typeof S === "undefined" || !S.loaded) return { send: [], kits: [], extra: [] };
     const ready = S.courses.filter(c => c && c.kind === "course" && c.status === "ready");
     return {
       send: ready.filter(c => !(c.notion && c.notion.url)),
       // seulement les cours envoyés AVANT d'avoir leurs révisions (kit === false), jamais en double
       kits: ready.filter(c => c.notion && c.notion.url && c.kit && c.notion.kit === false && pageId(c.notion.url)),
+      // notes importées (OneNote…) fusionnées dans un cours déjà dans Notion : à ajouter à sa page
+      extra: S.courses.filter(c => c && c.kind === "course" && c.notionAppend && c.notion && pageId(c.notion.url)),
     };
   }
 
   async function run(reason) {
     if (running || (typeof aiBusy !== "undefined" && aiBusy)) return;
     const p = pending();
-    if (!p.send.length && !p.kits.length) { setLast(todayStr()); return; }
+    if (!p.send.length && !p.kits.length && !p.extra.length) { setLast(todayStr()); return; }
     running = true;
     let ok = 0, fail = 0, firstErr = "";
     const mcp = await mcpP;
@@ -51,6 +53,14 @@
         c.notion.kit = true; saveCourse(c); ok++;
       } catch (e) { fail++; firstErr = firstErr || notionErr(e); }
     }
+    for (const c of p.extra) {
+      try {
+        setAuto("Ajout des notes importées dans Notion : " + (c.title || "cours"));
+        const tmp = document.createElement("div"); tmp.innerHTML = sanitize(c.notionAppend);
+        await mcp.callTool("Notion", "notion-update-page", { page_id: pageId(c.notion.url), command: "insert_content", position: { type: "end" }, allow_async: false, content: blocks(tmp) });
+        delete c.notionAppend; saveCourse(c); ok++;
+      } catch (e) { fail++; firstErr = firstErr || notionErr(e); }
+    }
     setAuto("");
     running = false;
     if (!fail) setLast(todayStr());
@@ -63,7 +73,7 @@
   function tick() {
     if (typeof S === "undefined" || !S.loaded) return;
     const now = new Date(), p = pending();
-    if (!p.send.length && !p.kits.length) return;
+    if (!p.send.length && !p.kits.length && !p.extra.length) return;
     const lateCourse = p.send.some(c => (c.createdAt || "") < todayStr());  // un cours d'un jour précédent pas encore envoyé
     if ((now.getHours() >= HOUR && last() !== todayStr()) || lateCourse) run("auto");
   }

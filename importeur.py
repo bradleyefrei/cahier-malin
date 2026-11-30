@@ -156,15 +156,96 @@ def read_docx(path):
 
 
 # ---------------- PDF, texte ----------------
+# Mots de passe, clés d'API, jetons : une page qui en contient n'est jamais importée ni envoyée à l'IA
+SECRET_RE = re.compile(r"(sb_secret_|sb_publishable_|sk-[A-Za-z0-9]{16,}|sk_live_|ghp_[A-Za-z0-9]{20,}|ntn_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}"
+                       r"|-----BEGIN [A-Z ]*PRIVATE KEY)", re.I)
+# « mot de passe : » peut être un vrai mot de passe… ou un cours de sécurité : la page est proposée décochée, avec un avertissement
+PASSWORD_RE = re.compile(r"(mot de passe|password)\s*:", re.I)
+# lignes d'identifiants (« MDP VMWARE : … », « ID … : … », « login : … ») : retirées du texte importé
+CRED_LINE = re.compile(r"^\s*(mdp|pwd|passwd|mot de passe|password|identifiant|login|user(name)?|id)\b[^:\n]{0,30}:\s*\S+", re.I)
+# pied de page des PDF de OneNote : « <nom de la section> Page 12 »
+FOOTER = re.compile(r"^(.{2,80}?)\s+Page \d+\s*$")
+# date de création d'une page OneNote : elle marque le début d'une nouvelle page
+NOTE_DATE = re.compile(r"^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) (\d{1,2}) (\w+) (\d{4}) \d{1,2}:\d{2}$", re.I)
+BULLET_END = re.compile(r"\s*[•▪➢◦·]\s*$")
+
+
+def pdf_page_html(text):
+    """Texte d'une page PDF de OneNote -> HTML simple (les puces de OneNote arrivent en fin de ligne)."""
+    parts, ul, para = [], [], []
+
+    def flush_para():
+        if para:
+            parts.append("<p>" + esc(" ".join(para)) + "</p>"); para.clear()
+
+    def flush_ul():
+        if ul:
+            parts.append("<ul>" + "".join(f"<li>{esc(x)}</li>" for x in ul) + "</ul>"); ul.clear()
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s or s in "•▪➢◦·":
+            flush_para(); continue
+        if BULLET_END.search(s) or re.match(r"^[•▪➢◦·-]\s+", s):
+            flush_para()
+            ul.append(re.sub(r"^[•▪➢◦·-]\s+", "", BULLET_END.sub("", s)))
+            continue
+        flush_ul()
+        para.append(s)
+        if re.search(r"[.:?!]$", s):
+            flush_para()
+    flush_para(); flush_ul()
+    return "".join(parts)
+
+
 def read_pdf(path):
+    """Un PDF exporté de OneNote : chaque page du PDF est un morceau, que l'IA rangera par matière et par thème."""
     from pypdf import PdfReader
-    pages = [p.extract_text() or "" for p in PdfReader(str(path)).pages]
-    text = "\n\n".join(pages).strip()
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
-    title = lines[0][:150] if lines else Path(path).stem
-    body = "".join(f"<p>{esc(par.strip()).replace(chr(10), ' ')}</p>" for par in re.split(r"\n\s*\n", text) if par.strip())
     when = datetime.fromtimestamp(Path(path).stat().st_mtime).date().isoformat()
-    return [course(title, body, text, when, Path(path).name)] if len(text) >= 20 else []
+    out = []
+    prev = {"section": None, "date": None}
+    for i, page in enumerate(PdfReader(str(path)).pages, 1):
+        text = (page.extract_text() or "").strip()
+        if len(text) < 80:
+            continue  # miniature de fichier joint, page presque vide
+        if SECRET_RE.search(text):
+            out.append({"secret": True, "source": f"{Path(path).name} p.{i}", "page": i})
+            continue
+        lines = text.splitlines()
+        section, note_date, removed, keep = "", None, 0, []
+        for ln in lines:
+            s = ln.strip()
+            m = FOOTER.match(s)
+            if m and not section:
+                section = m.group(1).strip(); continue
+            d = NOTE_DATE.match(s)
+            if d:
+                mo = MONTHS.get(d.group(3).lower())
+                if mo:
+                    try:
+                        note_date = date(int(d.group(4)), mo, int(d.group(2))).isoformat()
+                    except ValueError:
+                        pass
+                continue
+            if CRED_LINE.match(s):
+                removed += 1; continue
+            keep.append(ln)
+        clean = "\n".join(keep).strip()
+        if len(clean) < 80:
+            continue
+        first = next((l.strip() for l in keep if l.strip()), "")
+        c = course(BULLET_END.sub("", first)[:150], pdf_page_html(clean), clean, note_date or when, f"{Path(path).name} p.{i}")
+        c.update(page=i, section=section, newNote=bool(note_date))
+        if note_date:
+            c["date"] = note_date
+        elif section and section == prev["section"] and prev["date"]:
+            c["date"] = prev["date"]  # suite de la même page OneNote : même date
+        prev.update(section=section, date=c["date"])
+        if removed:
+            c["note"] = f"{removed} ligne{'s' if removed > 1 else ''} d'identifiants retirée{'s' if removed > 1 else ''} (MDP, ID, login…)."
+        if PASSWORD_RE.search(clean):
+            c["warn"] = "Cette page contient « mot de passe : » ou « password : ». Vérifie qu'il n'y a pas un vrai mot de passe avant de la cocher."
+        out.append(c)
+    return out
 
 
 def read_text(path):
@@ -209,4 +290,8 @@ def read_files(paths):
                 errors.append(f"{Path(p).name} : format non pris en charge (utilise .docx, .pdf, .txt ou .md)")
         except Exception as e:  # fichier abîmé, protégé par mot de passe…
             errors.append(f"{Path(p).name} : lecture impossible ({e})")
-    return found, errors
+    secrets = [c for c in found if c.get("secret")]
+    if secrets:
+        errors.append("Pages écartées car elles contiennent des clés ou des jetons secrets : "
+                      + ", ".join(c["source"] for c in secrets) + ". Elles ne sont ni importées ni lues par l'IA.")
+    return [c for c in found if not c.get("secret")], errors
