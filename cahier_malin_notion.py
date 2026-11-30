@@ -279,6 +279,74 @@ class Api:
         return True
 
 
+# ---------------- Ollama : allumé le soir et quand on s'en sert, éteint le reste du temps ----------------
+OLLAMA_URL = "http://127.0.0.1:11434"
+EVENING = (17 * 60 + 45, 23 * 60 + 30)  # de 17:45 (avant la rédaction de 18:00) à 23:30 (après l'envoi Notion de 23:00)
+IDLE_MINUTES = 10                       # éteint après 10 minutes sans aucun modèle chargé
+
+
+def _ollama_get(path):
+    import urllib.request
+    try:
+        with urllib.request.urlopen(OLLAMA_URL + path, timeout=3) as r:
+            return json.load(r)
+    except Exception:
+        return None
+
+
+def _ollama_exe():
+    exe = shutil.which("ollama")
+    if exe:
+        return exe
+    p = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+    return str(p) if p.exists() else None
+
+
+def ollama_start():
+    exe = _ollama_exe()
+    if exe and _ollama_get("/api/version") is None:
+        subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        log("Ollama allumé pour la soirée")
+
+
+def ollama_stop():
+    for name in ("ollama app.exe", "ollama.exe"):
+        subprocess.run(["taskkill", "/IM", name, "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    log("Ollama éteint (inutilisé)")
+
+
+def ollama_manager():
+    """Toutes les minutes : le soir, Ollama est prêt ; en journée, il s'éteint dès qu'il ne sert plus.
+    Dans la journée, l'appli le rallume toute seule si tu lances une rédaction à la main (moteur.py)."""
+    idle = 0
+    while True:
+        try:
+            now = time.localtime()
+            m = now.tm_hour * 60 + now.tm_min
+            if EVENING[0] <= m < EVENING[1]:
+                idle = 0
+                ollama_start()
+            else:
+                ps = _ollama_get("/api/ps")
+                if ps is None:
+                    idle = 0                              # déjà éteint
+                elif ps.get("models"):
+                    idle = 0                              # une rédaction est en cours ou vient de finir
+                else:
+                    idle += 1
+                    if idle >= IDLE_MINUTES:
+                        time.sleep(20)                    # double vérification, au cas où une rédaction démarre
+                        ps = _ollama_get("/api/ps")
+                        if ps is not None and not ps.get("models"):
+                            ollama_stop()
+                        idle = 0
+        except Exception:
+            log("Gestion d'Ollama : " + traceback.format_exc())
+        time.sleep(60)
+
+
 LOCK_PORT = 47823  # une seule appli ouverte à la fois : la 2e ouverture réaffiche la 1re
 
 
@@ -337,6 +405,7 @@ def main():
             log("Enregistrement final : " + traceback.format_exc())
         api.stop_all()
     window.events.closing += on_closing
+    threading.Thread(target=ollama_manager, daemon=True).start()
     webview.start(http_server=True, http_port=PORT, private_mode=False, storage_path=str(DATA / "fenetre-fusion"),
                   debug="--debug" in sys.argv)
 

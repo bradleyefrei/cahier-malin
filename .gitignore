@@ -18,3 +18,6 @@ cahier-malin.html
 
 # Page générée au lancement de la version Python
 fusion/_app.html
+
+# Sauvegarde du raccourci de démarrage d'Ollama
+*.lnk
