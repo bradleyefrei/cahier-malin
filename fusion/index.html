@@ -429,6 +429,7 @@ h2[style*=Archivo]{font-family:'Plus Jakarta Sans',Inter,sans-serif!important;le
   <a href="#cours" data-v="cours">Mes cours</a>
   <a href="#ecrire" data-v="ecrire">Écrire un cours<span class="navrec" id="navrec" title="Enregistrement en cours" hidden></span></a>
   <a href="#planning" data-v="planning">Planning du soir</a>
+  <a href="#examens" data-v="examens" id="navExams" hidden>Examens</a>
   <a href="#reglages" data-v="reglages">Réglages</a>
 </nav>
 <div id="storeNote" class="note" hidden style="margin:10px max(4vw,14px) 0"></div>
@@ -438,6 +439,7 @@ h2[style*=Archivo]{font-family:'Plus Jakarta Sans',Inter,sans-serif!important;le
 <section class="view" id="v-plan" hidden></section>
 <section class="view" id="v-set" hidden></section>
 <section class="view" id="v-flash" hidden></section>
+<section class="view" id="v-exam" hidden></section>
 
 <section id="v-ecrire" hidden>
 <div class="meta">
@@ -1448,15 +1450,15 @@ function methodsView(c){
 }
 
 /* ---------- navigation ---------- */
-function rerender(){const v=viewOf();if(v==='cours')renderHome();else if(v==='course')renderCourse();else if(v==='plan')renderPlan();else if(v==='set')renderSettings();else if(v==='flash')renderFlash()}
-function viewOf(){const h=location.hash.slice(1);return h.startsWith('cours-')?'course':h==='ecrire'?'ecrire':h==='planning'?'plan':h==='reglages'?'set':h==='flashcards-notion'?'flash':'cours'}
+function rerender(){const v=viewOf();if(v==='cours')renderHome();else if(v==='course')renderCourse();else if(v==='plan')renderPlan();else if(v==='set')renderSettings();else if(v==='flash')renderFlash();else if(v==='exam'&&typeof renderExams==='function')renderExams()}
+function viewOf(){const h=location.hash.slice(1);return h.startsWith('cours-')?'course':h==='ecrire'?'ecrire':h==='planning'?'plan':h==='reglages'?'set':h==='flashcards-notion'?'flash':(h==='examens'||h.startsWith('examen-'))&&typeof renderExams==='function'?'exam':'cours'}
 let lastView=null;
 function route(){
   const h=location.hash.slice(1),v=viewOf();
   if(lastView==='ecrire'&&v!=='ecrire'){syncEditing();if(dict&&dict.active())dict.stop().catch(()=>{})}
   if(v==='course'){const id=h.slice(6);if(S.current!==id){S.current=id;S.tab=S.pendingTab||'cours';FC=null;QZ=null}else if(S.pendingTab)S.tab=S.pendingTab;S.pendingTab=null}
-  ['cours','course','plan','ecrire','set','flash'].forEach(x=>$('#v-'+x).hidden=x!==v);
-  const nv={cours:'cours',course:'cours',plan:'planning',ecrire:'ecrire',set:'reglages',flash:'cours'}[v];
+  ['cours','course','plan','ecrire','set','flash','exam'].forEach(x=>$('#v-'+x).hidden=x!==v);
+  const nv={cours:'cours',course:'cours',plan:'planning',ecrire:'ecrire',set:'reglages',flash:'cours',exam:'examens'}[v];
   document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===nv));
   if(v==='ecrire'&&!editing)newCourse();
   lastView=v;rerender();updateRecInfo();scrollTo(0,0);

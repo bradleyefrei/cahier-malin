@@ -54,7 +54,7 @@ def build_page():
     # envoi automatique vers Notion à 23:00 : placé DANS le bloc { … } du script principal,
     # pour voir ses variables (S, targets, mcpP…) qui n'existent qu'à l'intérieur de ce bloc
     # (même chose pour l'import de cours OneNote / Word / PDF)
-    auto = "\n".join((BASE / "fusion" / f).read_text(encoding="utf-8") for f in ("auto-notion.js", "import-cours.js"))
+    auto = "\n".join((BASE / "fusion" / f).read_text(encoding="utf-8") for f in ("auto-notion.js", "import-cours.js", "exams.js"))
     start = html.find("<script>\n{")
     end = html.find("\n}\n</script>", start)
     if start >= 0 and end > start:
