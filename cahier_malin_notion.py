@@ -54,7 +54,7 @@ def build_page():
     # envoi automatique vers Notion à 23:00 : placé DANS le bloc { … } du script principal,
     # pour voir ses variables (S, targets, mcpP…) qui n'existent qu'à l'intérieur de ce bloc
     # (même chose pour l'import de cours OneNote / Word / PDF)
-    auto = "\n".join((BASE / "fusion" / f).read_text(encoding="utf-8") for f in ("auto-notion.js", "import-cours.js", "exams.js"))
+    auto = "\n".join((BASE / "fusion" / f).read_text(encoding="utf-8") for f in ("auto-notion.js", "import-cours.js", "exams.js", "persist.js"))
     start = html.find("<script>\n{")
     end = html.find("\n}\n</script>", start)
     if start >= 0 and end > start:
@@ -279,13 +279,64 @@ class Api:
         return True
 
 
+LOCK_PORT = 47823  # une seule appli ouverte à la fois : la 2e ouverture réaffiche la 1re
+
+
+def already_running():
+    """Si l'appli tourne déjà, on lui demande de réafficher sa fenêtre, et cette 2e copie s'arrête."""
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", LOCK_PORT), timeout=1.5) as s:
+            s.sendall(b"show\n")
+            return True
+    except OSError:
+        return False
+
+
+def listen_for_show(window):
+    import socket
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", LOCK_PORT))
+    srv.listen(4)
+
+    def loop():
+        while True:
+            try:
+                conn, _ = srv.accept()
+                with conn:
+                    if conn.recv(16).strip() == b"show":
+                        window.restore()
+                        window.show()
+                        window.on_top = True   # passe devant les autres fenêtres…
+                        window.on_top = False  # …sans rester toujours au-dessus
+            except Exception:
+                log("Réaffichage impossible : " + traceback.format_exc())
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def main():
+    if already_running():
+        return
     build_page()
     api = Api()
     window = webview.create_window("Cahier Malin × Notion", url=str(PAGE_RUN), js_api=api, width=1280, height=900,
                                    min_size=(480, 600), minimized="--demarrage" in sys.argv)
     api._window = window
-    window.events.closing += api.stop_all
+    try:
+        listen_for_show(window)
+    except OSError:  # port pris : une autre copie démarre en même temps
+        log("Une autre copie de l'appli est déjà ouverte.")
+        return
+
+    def on_closing():
+        # écrit tout de suite ce qui était en attente d'enregistrement
+        try:
+            window.evaluate_js("window.cmFlush && window.cmFlush()")
+            time.sleep(1.2)
+        except Exception:
+            log("Enregistrement final : " + traceback.format_exc())
+        api.stop_all()
+    window.events.closing += on_closing
     webview.start(http_server=True, http_port=PORT, private_mode=False, storage_path=str(DATA / "fenetre-fusion"),
                   debug="--debug" in sys.argv)
 
