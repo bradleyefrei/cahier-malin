@@ -20,6 +20,7 @@ from pathlib import Path
 
 import webview
 
+import importeur
 import notion_api
 
 BASE = Path(__file__).resolve().parent
@@ -52,7 +53,8 @@ def build_page():
     html = re.sub(r"<head[^>]*>", lambda m: m.group(0) + inject, html, count=1, flags=re.I)
     # envoi automatique vers Notion à 23:00 : placé DANS le bloc { … } du script principal,
     # pour voir ses variables (S, targets, mcpP…) qui n'existent qu'à l'intérieur de ce bloc
-    auto = (BASE / "fusion" / "auto-notion.js").read_text(encoding="utf-8")
+    # (même chose pour l'import de cours OneNote / Word / PDF)
+    auto = "\n".join((BASE / "fusion" / f).read_text(encoding="utf-8") for f in ("auto-notion.js", "import-cours.js"))
     start = html.find("<script>\n{")
     end = html.find("\n}\n</script>", start)
     if start >= 0 and end > start:
@@ -241,6 +243,16 @@ class Api:
         except Exception as e:
             log("Notion : " + traceback.format_exc())
             return {"error": {"code": "tool_error", "message": str(e)}}
+
+    # ----- importer des cours (OneNote, Word, PDF, texte) -----
+    def import_pick(self):
+        r = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
+                                            file_types=("Cours (*.docx;*.pdf;*.txt;*.md)", "Tous les fichiers (*.*)"))
+        if not r:
+            return None
+        paths = [r] if isinstance(r, str) else list(r)
+        found, errors = importeur.read_files(paths)
+        return {"courses": found, "errors": errors}
 
     # ----- enregistrer un fichier, notification -----
     def save_file(self, filename, content):

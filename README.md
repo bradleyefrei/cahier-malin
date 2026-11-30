@@ -8,6 +8,7 @@ Fusion de deux projets : **Cahier Malin** (enregistrement, rédaction, révision
 
 - **Enregistrer le cours** au micro : Whisper transcrit sur le PC, sans internet, langue détectée phrase par phrase.
 - **Écrire un cours** dans un éditeur riche : titres colorés, encadrés, tableaux, colonnes, équations LaTeX, sections dépliantes.
+- **Importer des cours** déjà écrits : export Word de OneNote (Fichier › Exporter › Section › Document Word, une page OneNote = un cours), fichiers Word, PDF, texte ou Markdown. On garde le cours tel quel ou l'IA le remet au propre.
 - **Rédiger avec l'IA** : Ollama (`gemma3:4b`) remet les notes au propre (résumé, à retenir, parties, définitions, consignes).
 - **Réviser** : fiches, flashcards à 3 niveaux, quiz, moyens mnémotechniques, défis Feynman, carte mentale.
 - **Planning du soir** : séances de 25 min entre 21:00 et 23:00 jusqu'au contrôle.
@@ -44,6 +45,8 @@ Le modèle Whisper `small` (~460 Mo) se télécharge au premier enregistrement. 
 | `fusion/auto-notion.js` | Envoi automatique vers Notion à 23:00, inséré dans le script principal de la page au lancement. |
 | `fusion/moteur.py` | Moteur local lancé par la page : micro + Whisper, compression Opus, Ollama (dialogue en JSON par lignes). |
 | `cahier_malin_notion.py` | Point d'entrée : fenêtre pywebview (port local 47822), pont Python pour le stockage et le disque, construit `fusion/_app.html`. |
+| `fusion/import-cours.js` | Bouton « Importer des cours » sur Mes cours, inséré comme `auto-notion.js`. |
+| `importeur.py` | Lit les fichiers importés (.docx de OneNote ou Word, .pdf, .txt, .md) et les découpe en cours. |
 | `notion_api.py` | Convertit le Markdown Notion de la page en blocs de l'API Notion et imite `notion-search`, `notion-create-pages`, `notion-update-page`. |
 
 Les cours sont enregistrés en JSON dans `%LOCALAPPDATA%\Cahier Malin\fusion-db`.
