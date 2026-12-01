@@ -27,9 +27,15 @@
   }
 
   async function run(reason) {
-    if (running || (typeof aiBusy !== "undefined" && aiBusy)) return;
+    const manual = reason === "manuel";
+    if (running) { if (manual) toast("Un envoi vers Notion est déjà en cours.", ""); return; }
+    if (typeof aiBusy !== "undefined" && aiBusy && !manual) return;
     const p = pending();
-    if (!p.send.length && !p.kits.length && !p.extra.length) { setLast(todayStr()); return; }
+    if (!p.send.length && !p.kits.length && !p.extra.length) {
+      setLast(todayStr());
+      if (manual) toast("Tout est déjà dans Notion." + draftNote(), "ok");
+      return;
+    }
     running = true;
     let ok = 0, fail = 0, firstErr = "";
     const mcp = await mcpP;
@@ -64,9 +70,9 @@
     setAuto("");
     running = false;
     if (!fail) setLast(todayStr());
-    const msg = ok ? ok + " cours envoyé" + (ok > 1 ? "s" : "") + " dans Notion." : "";
-    if (msg) { toast(msg + (fail ? " " + fail + " en échec." : ""), fail ? "err" : "ok"); notify(msg); }
-    else if (fail) toast("Envoi automatique vers Notion impossible : " + firstErr, "err");
+    const msg = ok ? ok + " envoi" + (ok > 1 ? "s" : "") + " vers Notion terminé" + (ok > 1 ? "s" : "") + "." : "";
+    if (msg) { toast(msg + (fail ? " " + fail + " en échec : " + firstErr : "") + (manual ? draftNote() : ""), fail ? "err" : "ok"); notify(msg); }
+    else if (fail) toast("Envoi vers Notion impossible : " + firstErr, "err");
     try { rerender(); } catch (e) {}
   }
 
@@ -78,7 +84,24 @@
     if ((now.getHours() >= HOUR && last() !== todayStr()) || lateCourse) run("auto");
   }
 
+  /* cours pas encore rédigés : ils partiront quand l'IA les aura remis au propre */
+  function draftNote() {
+    const n = (typeof S !== "undefined" && S.loaded) ? S.courses.filter(c => c && c.kind === "course" && c.status !== "ready" && !(c.notion && c.notion.url)).length : 0;
+    return n ? ` ${n} cours pas encore rédigé${n > 1 ? "s" : ""} partira${n > 1 ? "ont" : ""} une fois rédigé${n > 1 ? "s" : ""}.` : "";
+  }
+  /* résumé affiché à côté du bouton « Tout envoyer à Notion » dans Réglages */
+  window.cahierNotionPending = () => {
+    const p = pending(), n = p.send.length + p.kits.length + p.extra.length;
+    return n ? `${p.send.length} cours à envoyer${p.kits.length + p.extra.length ? ", " + (p.kits.length + p.extra.length) + " mise" + (p.kits.length + p.extra.length > 1 ? "s" : "") + " à jour" : ""}.` : "Tout est déjà dans Notion.";
+  };
   window.cahierNotionSendNow = () => run("manuel");
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-notionall]");
+    if (!b) return;
+    e.preventDefault();
+    b.disabled = true; b.textContent = "Envoi en cours…";
+    run("manuel").finally(() => { b.disabled = false; b.textContent = "📤 Tout envoyer à Notion"; const i = document.getElementById("notionAllInfo"); if (i) i.textContent = window.cahierNotionPending(); });
+  });
   setInterval(tick, 60000);
   setTimeout(() => { if ((window.__CM || {}).sendNow) run("demande"); else tick(); }, 20000);
 })();
