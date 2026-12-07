@@ -95,12 +95,47 @@
     return n ? `${p.send.length} cours à envoyer${p.kits.length + p.extra.length ? ", " + (p.kits.length + p.extra.length) + " mise" + (p.kits.length + p.extra.length > 1 ? "s" : "") + " à jour" : ""}.` : "Tout est déjà dans Notion.";
   };
   window.cahierNotionSendNow = () => run("manuel");
+
+  /* « Tout envoyer à Notion » : on vide la page racine (tout part dans la corbeille de Notion),
+     puis on renvoie tous les cours rédigés, avec leurs révisions, au propre. */
+  async function replaceAll() {
+    if (running) { toast("Un envoi vers Notion est déjà en cours.", ""); return; }
+    const root = typeof notionRoot === "function" ? notionRoot() : null;
+    if (!root) { toast("Choisis d'abord ta page Notion dans Réglages › Mon Notion.", "err"); return; }
+    running = true;
+    try {
+      setAuto("Notion : suppression de l'ancien contenu…");
+      const mcp = await mcpP;
+      await mcp.callTool("Notion", "cm-clear-page", { page_id: root });
+      S.courses.filter(c => c && c.kind === "course").forEach(c => {
+        delete c.notion; delete c.notionAppend; c.subjectId = "new"; saveCourse(c);
+      });
+      targets.splice(0); saveTargets();
+    } catch (e) {
+      setAuto(""); running = false;
+      toast("Impossible de vider Notion : " + notionErr(e), "err");
+      return;
+    }
+    running = false;
+    await run("manuel");
+  }
+  window.cahierNotionReplaceAll = replaceAll;
+
+  let armed = null;
+  const LABEL = "📤 Tout envoyer à Notion";
   document.addEventListener("click", e => {
     const b = e.target.closest("[data-notionall]");
     if (!b) return;
     e.preventDefault();
-    b.disabled = true; b.textContent = "Envoi en cours…";
-    run("manuel").finally(() => { b.disabled = false; b.textContent = "📤 Tout envoyer à Notion"; const i = document.getElementById("notionAllInfo"); if (i) i.textContent = window.cahierNotionPending(); });
+    if (armed !== b) {
+      // premier clic : on demande confirmation (5 secondes)
+      armed = b; b.textContent = "⚠️ Clique encore : tout ce qui est dans Notion sera remplacé";
+      setTimeout(() => { if (armed === b) { armed = null; b.textContent = LABEL; } }, 5000);
+      return;
+    }
+    armed = null;
+    b.disabled = true; b.textContent = "Remplacement en cours…";
+    replaceAll().finally(() => { b.disabled = false; b.textContent = LABEL; const i = document.getElementById("notionAllInfo"); if (i) i.textContent = window.cahierNotionPending(); });
   });
   setInterval(tick, 60000);
   setTimeout(() => { if ((window.__CM || {}).sendNow) run("demande"); else tick(); }, 20000);

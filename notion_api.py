@@ -7,6 +7,7 @@ notion-search, notion-create-pages et notion-update-page (insert_content à la f
 """
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -281,7 +282,7 @@ class Notion:
     def __init__(self, token):
         self.token = token
 
-    def req(self, method, path, body=None):
+    def req(self, method, path, body=None, _tries=0):
         r = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                                    headers={"Authorization": "Bearer " + self.token, "Notion-Version": VERSION,
                                             "Content-Type": "application/json"})
@@ -289,6 +290,14 @@ class Notion:
             with urllib.request.urlopen(r, timeout=60) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as e:
+            if e.code in (429, 502, 503) and _tries < 5:
+                # trop de demandes d'un coup : Notion dit combien de secondes attendre
+                try:
+                    wait = float(e.headers.get("Retry-After") or 0)
+                except ValueError:
+                    wait = 0
+                time.sleep(min(max(wait, 1.5 * (_tries + 1)), 30))
+                return self.req(method, path, body, _tries + 1)
             try:
                 info = json.load(e)
             except Exception:
@@ -302,6 +311,26 @@ class Notion:
             raise NotionError("tool_error", msg)
         except urllib.error.URLError as e:
             raise NotionError("upstream_error", "Notion n'a pas répondu (connexion internet ?) : " + str(e.reason))
+
+    def clear_page(self, page_id):
+        """Met à la corbeille tout ce qu'il y a dans une page (sous-pages, bases, texte). La page elle-même reste."""
+        ids, cursor = [], None
+        while True:
+            q = "?page_size=100" + ("&start_cursor=" + cursor if cursor else "")
+            r = self.req("GET", f"/blocks/{page_id}/children" + q)
+            ids += [b["id"] for b in r.get("results", [])]
+            if not r.get("has_more"):
+                break
+            cursor = r.get("next_cursor")
+        done = 0
+        for bid in ids:
+            try:
+                self.req("DELETE", f"/blocks/{bid}")
+                done += 1
+            except NotionError as e:
+                if "archived" not in e.message.lower():
+                    raise
+        return {"deleted": done}
 
     def append(self, parent_id, blocks):
         """Ajoute des blocs à la fin d'une page ou d'un bloc, par paquets de 100, enfants compris."""
@@ -576,4 +605,9 @@ def call_tool(token, tool, args):
             raise NotionError("tool_error", "Commande Notion non prise en charge : " + str(args.get("command")))
         n.append(args["page_id"], compact(parse(args.get("content", ""))))
         return {"ok": True}
+    if tool == "cm-clear-page":
+        pid = str(args.get("page_id") or "").replace("-", "")
+        if not re.fullmatch(r"[0-9a-f]{32}", pid, re.I):
+            raise NotionError("tool_error", "Page racine Notion manquante.")
+        return n.clear_page(pid)
     raise NotionError("not_in_manifest", "Outil Notion inconnu : " + tool)
