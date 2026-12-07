@@ -336,7 +336,7 @@ class Notion:
                 body["icon"] = {"type": "emoji", "emoji": icon}
             page = self.req("POST", "/pages", body)
             if pg.get("content"):
-                self.append(page["id"], parse(pg["content"]))
+                self.append(page["id"], compact(parse(pg["content"])))
             made.append({"id": page["id"], "url": page.get("url", "")})
         return {"pages": made}
 
@@ -434,6 +434,127 @@ class Reader:
         return {"title": title, "url": page.get("url", ""), "text": f"<page>\n<content>\n{body}\n</content>\n</page>"}
 
 
+# ---------------- version compacte : beaucoup moins de blocs Notion ----------------
+# Notion compte un bloc par ligne, puce ou case de tableau : l'offre gratuite se remplit vite.
+# Ici, les lignes qui se suivent (paragraphes, puces, tableaux…) sont regroupées dans un seul bloc avec des retours
+# à la ligne ; les encadrés gardent leur contenu dans leur propre texte ; les révisions restent dans l'appli.
+MAX_ITEMS = 90  # Notion accepte 100 morceaux de texte par bloc
+
+
+def _txt(s):
+    return {"type": "text", "text": {"content": s}, "annotations": {"bold": False, "italic": False, "underline": False,
+                                                                     "strikethrough": False, "code": False, "color": "default"}}
+
+
+def _plain(rt):
+    return "".join((r.get("text") or {}).get("content", "") or (r.get("equation") or {}).get("expression", "") for r in rt or [])
+
+
+def _lines(b, depth=0, num=None):
+    """Un bloc (et ses enfants) -> liste de lignes, chaque ligne = liste de morceaux de texte."""
+    t = b["type"]
+    body = b.get(t) or {}
+    ind = "    " * depth
+    if t == "bulleted_list_item":
+        pre = ind + ("• " if depth == 0 else "◦ ")
+    elif t == "numbered_list_item":
+        pre = ind + f"{num or 1}. "
+    elif t == "to_do":
+        pre = ind + ("☑ " if body.get("checked") else "☐ ")
+    elif t == "quote":
+        pre = ind + "❝ "
+    else:
+        pre = ind
+    out = []
+    if t == "table":
+        for row in body.get("children", []):
+            cells = row["table_row"]["cells"]
+            line = []
+            for i, c in enumerate(cells):
+                if i:
+                    line.append(_txt(" — "))
+                line += c
+            out.append([_txt(ind)] + line if ind else line)
+    elif t in ("equation",):
+        out.append([{"type": "equation", "equation": {"expression": body.get("expression", "")}}])
+    elif t not in ("divider", "table_of_contents"):
+        rt = body.get("rich_text") or []
+        if rt or pre.strip():
+            out.append(([_txt(pre)] if pre else []) + rt)
+    n = 0
+    for k in b.get("_children", []):
+        n = n + 1 if k["type"] == "numbered_list_item" else 0
+        out += _lines(k, depth + 1, n)
+    return out
+
+
+def _para_from_lines(lines, kind="paragraph", extra=None):
+    """Regroupe des lignes dans le moins de blocs possible (100 morceaux de texte maximum par bloc)."""
+    blocks, cur = [], []
+    for ln in lines:
+        if cur and len(cur) + len(ln) + 1 > MAX_ITEMS:
+            blocks.append(cur); cur = []
+        if cur:
+            cur.append(_txt("\n"))
+        cur += ln[:MAX_ITEMS]
+    if cur:
+        blocks.append(cur)
+    out = []
+    for i, rt in enumerate(blocks):
+        body = {"rich_text": rt}
+        if extra and i == 0:
+            body.update(extra)
+        k = kind if i == 0 else "paragraph"
+        out.append({"object": "block", "type": k, k: body})
+    return out
+
+
+def compact(blocks):
+    out, lines, num = [], [], 0
+
+    def flush():
+        if lines:
+            out.extend(_para_from_lines(lines)); lines.clear()
+    for b in blocks:
+        t = b["type"]
+        body = b.get(t) or {}
+        if t.startswith("heading_"):
+            flush()
+            title = _plain(body.get("rich_text"))
+            if "Révisions" in title and body.get("is_toggleable"):
+                out.append({"object": "block", "type": "paragraph", "paragraph": {"rich_text": [
+                    _txt("🧠 Fiches, flashcards et quiz : à retrouver dans l'appli Cahier Malin.")]}})
+                continue
+            h = {"object": "block", "type": t, t: {"rich_text": body.get("rich_text") or [], "color": body.get("color", "default")}}
+            out.append(h)
+            if b.get("_children"):  # titre dépliant : son contenu passe juste en dessous, compacté
+                out.extend(compact(b["_children"]))
+            num = 0
+            continue
+        if t == "callout":
+            flush()
+            ls = []
+            if body.get("rich_text"):
+                ls.append(body["rich_text"])
+            for k in b.get("_children", []):
+                ls += _lines(k)
+            out += _para_from_lines(ls or [[_txt(" ")]], "callout", {"icon": body.get("icon") or {"type": "emoji", "emoji": "💡"},
+                                                                     "color": body.get("color", "default")})
+            num = 0
+            continue
+        if t == "toggle":
+            flush()
+            out += _para_from_lines([body.get("rich_text") or [_txt("Section")]] + [l for k in b.get("_children", []) for l in _lines(k)])
+            continue
+        if t in ("code", "equation") and not lines:
+            out.append({key: v for key, v in b.items() if key != "_children"})
+            continue
+        num = num + 1 if t == "numbered_list_item" else 0
+        lines += _lines(b, 0, num)
+    flush()
+    return out
+
+
 def call_tool(token, tool, args):
     """Imite les outils du connecteur Notion de claude.ai. Renvoie le « payload » attendu par la page."""
     n = Notion(token)
@@ -453,6 +574,6 @@ def call_tool(token, tool, args):
     if tool == "notion-update-page":
         if args.get("command") != "insert_content":
             raise NotionError("tool_error", "Commande Notion non prise en charge : " + str(args.get("command")))
-        n.append(args["page_id"], parse(args.get("content", "")))
+        n.append(args["page_id"], compact(parse(args.get("content", ""))))
         return {"ok": True}
     raise NotionError("not_in_manifest", "Outil Notion inconnu : " + tool)
