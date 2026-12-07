@@ -25,11 +25,19 @@ function ddContain(a, b) {
 function ddText(c) { return plainOf(c.html || "") || c.raw || ""; }
 function ddScore(c) { return (c.kit ? 4 : 0) + (c.notion && c.notion.url ? 2 : 0) + (c.notes ? 1 : 0) + ddText(c).length / 1e6; }
 
+function ddSources(c) {
+  const src = (c.imported && c.imported.from) || "";
+  const pages = [...src.matchAll(/([^,]+?\.pdf) p\.(\d+)/gi)].map(m => m[1].trim().toLowerCase() + "#" + m[2]).sort();
+  return pages.length ? pages.join("|") : "";
+}
 function findDuplicates() {
   const cs = S.courses.filter(c => c && c.kind === "course" && !(typeof editing !== "undefined" && c === editing));
   const pairs = [];
   for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
     const a = cs[i], b = cs[j];
+    // importés depuis exactement les mêmes pages d'un fichier (même réécrits par l'IA ou rangés ailleurs) : doublons
+    const sa = ddSources(a), sb = ddSources(b);
+    if (sa && sa === sb) { pairs.push([a, b, 1]); continue; }
     if (ddNorm(a.subject) !== ddNorm(b.subject)) continue;
     const sameTitle = ddNorm(a.title) && ddNorm(a.title) === ddNorm(b.title);
     const overlap = sameTitle ? 1 : ddContain(ddText(a), ddText(b));
