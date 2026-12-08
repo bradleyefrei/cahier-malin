@@ -379,14 +379,34 @@ def main():
         log("Une autre copie de l'appli est déjà ouverte.")
         return
 
-    def on_closing():
-        # écrit tout de suite ce qui était en attente d'enregistrement
+    closing = {"ready": False, "started": False}
+
+    def finish_and_close():
+        # écrit tout de suite ce qui était en attente d'enregistrement (4 s au plus), puis ferme vraiment
         try:
-            window.evaluate_js("window.cmFlush && window.cmFlush()")
-            time.sleep(1.2)
+            window.hide()
         except Exception:
-            log("Enregistrement final : " + traceback.format_exc())
-        api.stop_all()
+            pass
+        t = threading.Thread(target=lambda: window.evaluate_js("window.cmFlush && window.cmFlush()"), daemon=True)
+        t.start()
+        t.join(4)
+        time.sleep(1.2)
+        try:
+            api.stop_all()
+        except Exception:
+            log("Arrêt du moteur : " + traceback.format_exc())
+        closing["ready"] = True
+        window.destroy()
+
+    def on_closing():
+        # Ce code tourne dans la fenêtre elle-même : y attendre la page la bloquait (« ne répond pas »).
+        # On refuse donc cette 1re fermeture et on termine à côté, puis la fenêtre se ferme pour de bon.
+        if closing["ready"]:
+            return True
+        if not closing["started"]:
+            closing["started"] = True
+            threading.Thread(target=finish_and_close, daemon=True).start()
+        return False
     window.events.closing += on_closing
     threading.Thread(target=ollama_manager, daemon=True).start()
     webview.start(http_server=True, http_port=PORT, private_mode=False, storage_path=str(DATA / "fenetre-fusion"),
