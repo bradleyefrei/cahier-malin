@@ -2512,6 +2512,9 @@ def _free(folder, stem, ext):
     return p
 
 
+FINALIZING = []  # rangements d'audio en cours
+
+
 def finalize(folder):
     """Assemble les prises du micro en un seul fichier audio dans le dossier du cours."""
     import wave
@@ -2730,7 +2733,9 @@ def main():
             elif c == "stop":
                 tr.stop()
             elif c == "finalize":
-                threading.Thread(target=finalize, args=(m["folder"],), daemon=True).start()
+                t = threading.Thread(target=finalize, args=(m["folder"],), daemon=True)
+                t.start()
+                FINALIZING.append(t)
             elif c == "discard":
                 discard()
             elif c == "ai_status":
@@ -2747,6 +2752,9 @@ def main():
             log("Commande " + str(c) + " : " + traceback.format_exc())
             emit(ev="error", cmd=c, error=str(e))
     tr.stop()
+    # appli fermée pendant qu'un audio se range : on termine le fichier avant de quitter (sinon il serait coupé)
+    for t in FINALIZING:
+        t.join()
 
 
 if __name__ == "__main__":

@@ -206,7 +206,8 @@ class Api:
         for pr in list(self._procs.values()):
             try:
                 pr.p.stdin.close()
-                pr.p.wait(timeout=3)
+                # le moteur finit d'abord de ranger l'audio en cours (fenêtre déjà cachée) ; 10 min au plus
+                pr.p.wait(timeout=600)
             except Exception:
                 pr.p.kill()
 
