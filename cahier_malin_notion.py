@@ -1,11 +1,11 @@
-"""Cahier Malin × Notion, en application Python, hors de claude.ai.
+"""Cahier Malin, en application Python, hors de claude.ai.
 
 Ouvre la page fusionnée (fusion/index.html) dans une fenêtre pywebview et lui
 fournit ce que claude.ai lui donnait (voir fusion/claude-shim.js) :
 - stockage des cours en fichiers JSON dans %LOCALAPPDATA%\\Cahier Malin\\fusion-db ;
 - accès au disque et lancement du moteur Python (Whisper + Ollama) ;
 - enregistrement de fichiers et notifications Windows.
-L'IA est Ollama (gratuite, sur le PC). Notion n'est pas disponible hors de claude.ai.
+L'IA est Ollama (gratuite, sur le PC). Pas de Notion : tout reste sur l'ordinateur.
 """
 import json
 import os
@@ -21,7 +21,6 @@ from pathlib import Path
 import webview
 
 import importeur
-import notion_api
 
 BASE = Path(__file__).resolve().parent
 PAGE_SRC = BASE / "fusion" / "index.html"
@@ -29,7 +28,6 @@ PAGE_RUN = BASE / "fusion" / "_app.html"   # copie de la page avec le remplaçan
 DATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Cahier Malin"
 DB_DIR = DATA / "fusion-db"
 LOG = DATA / "journal-fusion.txt"
-NOTION_CFG = DATA / "notion.json"   # clé d'intégration Notion, gardée sur ce PC seulement
 PORT = 47822
 PYTHON = BASE / ".venv" / "Scripts" / "python.exe"
 
@@ -47,20 +45,19 @@ def log(msg):
 def build_page():
     """Insère la configuration et claude-shim.js juste après <head>, avant tous les scripts de la page."""
     html = PAGE_SRC.read_text(encoding="utf-8")
-    cfg = {"py": f'"{PYTHON}"' if PYTHON.exists() else "py -3.13", "sendNow": "--envoyer-notion" in sys.argv}
+    cfg = {"py": f'"{PYTHON}"' if PYTHON.exists() else "py -3.13"}
     inject = ("<script>window.__CM=" + json.dumps(cfg).replace("<", "\\u003c") + "</script>"
               '<script src="claude-shim.js"></script>')
     html = re.sub(r"<head[^>]*>", lambda m: m.group(0) + inject, html, count=1, flags=re.I)
-    # envoi automatique vers Notion à 23:00 : placé DANS le bloc { … } du script principal,
-    # pour voir ses variables (S, targets, mcpP…) qui n'existent qu'à l'intérieur de ce bloc
-    # (même chose pour l'import de cours OneNote / Word / PDF)
-    auto = "\n".join((BASE / "fusion" / f).read_text(encoding="utf-8") for f in ("auto-notion.js", "import-cours.js", "exams.js", "persist.js", "dedupe.js"))
+    # scripts ajoutés (import, examens, sauvegarde, doublons, cours retrouvés sur le disque) : placés DANS
+    # le bloc { … } du script principal, pour voir ses variables (S, D, dev…) qui n'existent qu'à l'intérieur
+    auto = "\n".join((BASE / "fusion" / f).read_text(encoding="utf-8") for f in ("import-cours.js", "exams.js", "persist.js", "dedupe.js", "dossiers.js"))
     start = html.find("<script>\n{")
     end = html.find("\n}\n</script>", start)
     if start >= 0 and end > start:
         html = html[:end] + "\n" + auto + html[end:]
     else:
-        log("Envoi automatique vers Notion non installé : structure de la page inattendue")
+        log("Scripts ajoutés non installés : structure de la page inattendue")
     PAGE_RUN.write_text(html, encoding="utf-8")
 
 
@@ -213,36 +210,22 @@ class Api:
             except Exception:
                 pr.p.kill()
 
-    # ----- Notion (API officielle, clé d'intégration gratuite) -----
-    @staticmethod
-    def _token():
+    # ----- cours déjà rangés dans « Mes cours » sur l'ordinateur -----
+    def scan_course_folders(self, root, known):
+        """Dossiers de Mes cours inconnus de l'appli. Ceux des cours déjà fusionnés (copies « merged-… ») sont à part."""
         try:
-            return json.loads(NOTION_CFG.read_text(encoding="utf-8")).get("token", "")
-        except (OSError, ValueError):
-            return ""
-
-    def notion_has_token(self):
-        return bool(self._token())
-
-    def notion_set_token(self, token):
-        token = (token or "").strip()
-        if not token:
-            NOTION_CFG.unlink(missing_ok=True)
-            return True
-        NOTION_CFG.write_text(json.dumps({"token": token}), encoding="utf-8")
-        return True
-
-    def notion_call(self, tool, args):
-        token = self._token()
-        if not token:
-            return {"error": {"code": "no_token", "message": "Clé Notion manquante."}}
-        try:
-            return {"payload": notion_api.call_tool(token, tool, args or {})}
-        except notion_api.NotionError as e:
-            return {"error": {"code": e.code, "message": e.message}}
-        except Exception as e:
-            log("Notion : " + traceback.format_exc())
-            return {"error": {"code": "tool_error", "message": str(e)}}
+            merged = []
+            for p in DB_DIR.glob("merged-*.json"):
+                try:
+                    f = json.loads(p.read_text(encoding="utf-8")).get("folder")
+                except (OSError, ValueError):
+                    continue
+                if f:
+                    merged.append(f)
+            return importeur.scan_folders(root, known, merged)
+        except Exception:
+            log("Lecture de Mes cours : " + traceback.format_exc())
+            return {"found": [], "merged": []}
 
     # ----- importer des cours (OneNote, Word, PDF, texte) -----
     def import_pick(self):
@@ -281,7 +264,7 @@ class Api:
 
 # ---------------- Ollama : allumé le soir et quand on s'en sert, éteint le reste du temps ----------------
 OLLAMA_URL = "http://127.0.0.1:11434"
-EVENING = (17 * 60 + 45, 23 * 60 + 30)  # de 17:45 (avant la rédaction de 18:00) à 23:30 (après l'envoi Notion de 23:00)
+EVENING = (17 * 60 + 45, 23 * 60 + 30)  # de 17:45 (avant la rédaction de 18:00) à 23:30
 IDLE_MINUTES = 10                       # éteint après 10 minutes sans aucun modèle chargé
 
 
@@ -387,7 +370,7 @@ def main():
         return
     build_page()
     api = Api()
-    window = webview.create_window("Cahier Malin × Notion", url=str(PAGE_RUN), js_api=api, width=1280, height=900,
+    window = webview.create_window("Cahier Malin", url=str(PAGE_RUN), js_api=api, width=1280, height=900,
                                    min_size=(480, 600), minimized="--demarrage" in sys.argv)
     api._window = window
     try:

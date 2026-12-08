@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cahier Malin × Notion</title>
+<title>Cahier Malin</title>
 <script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access","notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -420,7 +420,7 @@ h2[style*=Archivo]{font-family:'Plus Jakarta Sans',Inter,sans-serif!important;le
 </head>
 <body>
 <div class="top">
-  <h1 class="app">Cahier <span>Malin</span> <small style="font:600 15px Inter;color:var(--muted)">× Notion</small></h1>
+  <h1 class="app">Cahier <span>Malin</span></h1>
   <span class="chip" id="autoChip" role="status" hidden></span>
   <div class="stats" id="stats"></div>
   <button class="themebtn" id="themeBtn" type="button" title="Thème clair ou sombre" aria-label="Changer de thème">🌗</button>
@@ -452,7 +452,7 @@ h2[style*=Archivo]{font-family:'Plus Jakarta Sans',Inter,sans-serif!important;le
   <label class="field">Titre du cours
     <input id="title" placeholder="ex. Chapitre 2 — Les ensembles">
   </label>
-  <div class="field">Rangement dans Notion
+  <div class="field" hidden>Rangement dans Notion
     <div class="seg" role="group" aria-label="Rangement dans Notion">
       <button type="button" data-mode="append" aria-pressed="true">À la suite</button>
       <button type="button" data-mode="sub" aria-pressed="false">Sous-page</button>
@@ -539,11 +539,12 @@ h2[style*=Archivo]{font-family:'Plus Jakarta Sans',Inter,sans-serif!important;le
   <div class="grp dd">
     <button class="btn" id="moreBtn" aria-haspopup="true" aria-expanded="false" title="Plus d'actions">⋯</button>
     <div class="pop menu up" id="pMore">
-      <button id="showMd"><span class="ic">〈/〉</span>Voir le code Notion</button>
+      <button id="showMd" hidden><span class="ic">〈/〉</span>Voir le code Notion</button>
       <button id="done"><span class="ic">✓</span>Terminé, ranger le cours</button>
     </div>
   </div>
-  <button class="btn main" id="compile">Compiler vers Notion</button>
+  <button class="btn" id="compile" hidden>Compiler vers Notion</button>
+  <button class="btn main" id="doneMain" onclick="document.getElementById('done').click()">✓ Terminé, ranger le cours</button>
 </div>
 </section>
 
@@ -1352,7 +1353,6 @@ function coursePills(c){
   p.push(c.status==='ready'?'<span class="pill blue">Rédigé</span>':'<span class="pill">Brouillon</span>');
   if(c.kit)p.push('<span class="pill ok">Révisions prêtes</span>');
   if(c.examDate&&c.examDate>=today()){const k=diffDays(today(),c.examDate);p.push(`<span class="pill ${k<=2?'red':'warn'}">Contrôle ${k===0?'aujourd\'hui':k===1?'demain':'dans '+k+' j'}</span>`)}
-  if(c.notion)p.push('<span class="pill">Dans Notion</span>');
   if(c.quizBest!=null)p.push(`<span class="pill">Quiz ${+c.quizBest} %</span>`);
   if(c.audio)p.push('<span class="pill">🎙️ Audio</span>');
   return p.join('');
@@ -1361,8 +1361,7 @@ function renderHome(){
   const el=$('#v-cours');let h='<div class="wrap">';
   const t=buildPlan().find(p=>p.date===today());
   if(t)h+=`<div class="tonight"><span class="label">Ce soir · 21:00 – 23:00</span><h2>${t.slots.length} séance${t.slots.length>1?'s':''} de 25 min</h2><ol>${t.slots.map(s=>`<li>${s.from} · ${escH(TASKS[s.type].label)} — ${escH(s.c.title||s.c.subject||'')}</li>`).join('')}</ol><p style="margin:10px 0 0"><a href="#planning">Voir le planning →</a></p></div>`;
-  h+=`<div class="row between" style="margin:8px 0"><h2 style="font:800 26px Archivo,sans-serif;margin:0">Mes cours</h2><span class="row">${window.__CM?'<button class="btn" data-import>📥 Importer des cours</button>':''}<a class="btn" href="#flashcards-notion">🃏 Flashcards depuis Notion</a><button class="btn main" data-new>+ Nouveau cours</button></span></div>`;
-  if(S.loaded&&!notionRoot())h+=`<div class="note">Bienvenue ! Pour envoyer tes cours dans <b>ton</b> Notion, choisis ta page et tes matières. <a href="#reglages">Configurer mon Notion →</a></div>`;
+  h+=`<div class="row between" style="margin:8px 0"><h2 style="font:800 26px Archivo,sans-serif;margin:0">Mes cours</h2><span class="row">${window.__CM?'<button class="btn" data-import>📥 Importer des cours</button>':''}<button class="btn main" data-new>+ Nouveau cours</button></span></div>`;
   if(S.loaded&&S.courses.length)h+=`<p class="small muted" style="margin:4px 0 0">${escH(autoLine())}</p>`;
   if(!S.loaded)h+='<p class="muted">Chargement de tes cours…</p>';
   else if(!S.courses.length)h+=`<div class="empty"><h2>Ton cahier est vide</h2><p class="muted">Au début du cours, ouvre « Écrire un cours » : tape, dicte ou enregistre le cours. À la fin, l'IA les remet au propre, prépare fiches, flashcards et quiz, et tu envoies le tout dans Notion.</p><div class="row"><button class="btn main" data-new>Écrire mon premier cours</button><a class="btn" href="#reglages">Importer d'anciens cours</a></div></div>`;
@@ -1386,7 +1385,7 @@ function renderCourse(){
   const tabs=[['cours','Le cours'],['fiches','Fiches'],['flashcards','Flashcards'],['quiz','Quiz'],['methodes','Méthodes']];
   let h=`<div class="wrap"><a class="btn ghost" href="#cours" style="display:inline-flex;align-items:center">← Mes cours</a>
   <div class="head"><span class="label">${escH(c.subject||'Matière à préciser')} · ${escH(niceDate(c.createdAt))}${c.minutes?' · '+Math.round(c.minutes)+' min enregistrées':''}</span><h1>${escH(c.title||'Cours sans titre')}</h1><div class="pills">${coursePills(c)}</div>
-  <div class="row"><button class="btn" data-edit>✏️ Modifier</button><button class="btn" data-send>📤 Envoyer vers Notion</button><button class="btn" data-exam>📅 ${c.examDate?'Changer la date du contrôle':'Date du contrôle'}</button>${c.kit?'<button class="btn" data-kit>🔄 Refaire les révisions</button>':''}<button class="btn danger" data-del>🗑️ Supprimer ce cours</button></div></div>
+  <div class="row"><button class="btn" data-edit>✏️ Modifier</button><button class="btn" data-exam>📅 ${c.examDate?'Changer la date du contrôle':'Date du contrôle'}</button>${c.kit?'<button class="btn" data-kit>🔄 Refaire les révisions</button>':''}<button class="btn danger" data-del>🗑️ Supprimer ce cours</button></div></div>
   <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${S.tab===k}" class="${S.tab===k?'on':''}" data-tab="${k}">${l}</button>`).join('')}</div>`;
   if(S.tab==='cours')h+=courseView(c);
   else if(!c.kit)h+=`<div class="empty"><h2>Révisions pas encore préparées</h2><p class="muted">L'IA crée à partir de ton cours des fiches, des flashcards, un quiz, des moyens mnémotechniques et une carte mentale. Avec une date de contrôle, le planning du soir se remplit aussi.</p><div class="row"><button class="btn main" data-exam>Donner la date du contrôle</button><button class="btn" data-kit>Préparer sans date</button></div></div>`;
@@ -1498,7 +1497,7 @@ document.addEventListener('click',e=>{
 function deleteCourse(c){
   clearTimeout(timers[c.id]);clearTimeout(expT[c.id]);Store.del(c.id);trashFolder(c);
   S.courses=S.courses.filter(x=>x!==c);if(editing===c)editing=null;
-  toast((D.full&&c.folder?'Cours supprimé. Son dossier est dans Mes cours\\_Corbeille.':'Cours supprimé.')+(c.notion&&c.notion.url?' Sa page Notion n\'est pas supprimée.':''),'');
+  toast((D.full&&c.folder?'Cours supprimé. Son dossier est dans Mes cours\\_Corbeille.':'Cours supprimé.'),'');
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-delcard]');if(!b)return;
@@ -1875,15 +1874,6 @@ function renderSettings(){
   const hours=[15,16,17,18,19,20,21].map(h=>`<option value="${h}" ${st.hour===h?'selected':''}>${h}:00</option>`).join('');
   let h=`<div class="wrap"><div class="head"><h1>Réglages</h1></div>`;
   h+=`<div class="panel"><span class="label">Apparence</span><h3>Thème de l'app</h3><div class="themes" role="group" aria-label="Thème">${[['light','linear-gradient(135deg,#ffffff 50%,#f3edff 50%)'],['dark','linear-gradient(135deg,#1d192c 50%,#2e1c33 50%)'],['auto','linear-gradient(135deg,#ffffff 50%,#1d192c 50%)']].map(([k,bg])=>`<button type="button" data-set="theme" data-t="${k}" aria-pressed="${theme===k}"><i style="background:${bg}"></i>${THEME_ICO[k]} ${THEME_LBL[k]}</button>`).join('')}</div><p class="small muted" style="margin:10px 0 0">« Automatique » suit le réglage clair ou sombre de ton ordinateur. Le bouton ☀️ / 🌙 en haut à droite passe de l’un à l’autre en un clic.</p></div>`;
-  /* --- mon Notion --- */
-  const nr=notionRoot(),ns=D.nsearch;
-  h+=`<div class="panel" id="myNotion"><span class="label">Mon Notion</span><h3>Où envoyer mes cours</h3>
-  <p class="small muted" style="margin:0 0 8px">Chaque personne utilise <b>son</b> compte Notion (son connecteur dans claude.ai) et choisit ici ses pages. Ce choix est gardé dans son profil, jamais partagé.</p>
-  <div class="stat">${dotOf(!!nr)}Page racine : ${nr?'<b>'+escH(notionRootTitle()||'page choisie')+'</b>':'pas encore choisie'}</div>
-  <div class="stat">${dotOf(targets.length?true:null)}Matières : ${targets.length?targets.map(t=>`<span class="pill" style="margin:2px">${escH(t.name)} <button class="xbtn" data-set="nrm" data-id="${escH(t.id)}" aria-label="Retirer ${escH(t.name)}">×</button></span>`).join(''):'aucune pour l\'instant'}</div>
-  <form class="set-row" id="nSearchF"><input type="text" id="nQ" placeholder="Chercher une page dans mon Notion (ex. BTS, Maths…)" value="${escH(D.nq||'')}" autocomplete="off"><button class="btn main">Chercher</button></form>
-  ${ns===true?'<p class="small muted">Recherche…</p>':typeof ns==='string'?`<p class="small err">${escH(ns)}</p>`:Array.isArray(ns)?(ns.length?`<div class="nres">${ns.map((p,i)=>`<div class="nrow"><span><b>${escH(p.title||'Sans titre')}</b>${p.path?`<br><span class="small muted">${escH(p.path)}</span>`:''}</span><span class="row"><button class="btn" data-set="nroot" data-i="${i}">Page racine</button><button class="btn" data-set="nadd" data-i="${i}" ${targets.some(t=>t.id===p.id)?'disabled':''}>+ Matière</button></span></div>`).join('')}</div>`:'<p class="small muted">Aucune page trouvée.</p>'):''}
-  <p class="small muted">La page racine reçoit les nouvelles matières créées depuis l'app. Chaque matière est une page où les cours s'ajoutent.${isOwnerView()&&S.profile.notion?' <button class="btn ghost" data-set="ndefault">Revenir à mes pages par défaut</button>':''}</p>${window.cahierNotionPending?`<div class="row" style="margin-top:12px;align-items:center"><button class="btn main" data-notionall>📤 Tout envoyer à Notion</button><span class="small muted" id="notionAllInfo">${escH(window.cahierNotionPending())}</span></div><p class="small muted" style="margin-top:6px">Vide ta page Notion (l'ancien contenu part dans la corbeille de Notion) puis y remet tous tes cours à jour, une page par matière.</p>`:''}</div>`;
   /* --- app de bureau --- */
   h+=`<div class="panel"><span class="label">Application Windows</span><h3>Enregistrer le cours au micro et ranger les fichiers sur le PC</h3>`;
   if(!D.desk||!D.desk.fs){

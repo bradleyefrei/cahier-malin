@@ -1,4 +1,4 @@
-/* Cahier Malin × Notion (version Python) : EXAMENS ET PARTIELS.
+/* Cahier Malin (version Python) : EXAMENS ET PARTIELS.
    Inséré dans le bloc du script principal au lancement (comme auto-notion.js) : il réutilise S, Store, saveCourse…
    - Un examen réunit plusieurs cours (une ou plusieurs matières) et une date.
    - Chaque cours reçoit la date de l'examen : le planning du soir (21:00–23:00) prépare tout jusqu'au jour J.

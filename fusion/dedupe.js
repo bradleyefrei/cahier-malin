@@ -1,4 +1,4 @@
-/* Cahier Malin × Notion (version Python) : FUSION DES COURS EN DOUBLE, avant la rédaction du soir.
+/* Cahier Malin (version Python) : FUSION DES COURS EN DOUBLE, avant la rédaction du soir.
    Inséré dans le bloc du script principal (comme auto-notion.js) : il enveloppe autoRun (rédaction de 18:00).
    Deux cours sont « identiques » s'ils sont dans la même matière ET
      - ont le même titre (sans tenir compte des accents, majuscules, ponctuation), ou

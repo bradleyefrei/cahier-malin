@@ -1,10 +1,10 @@
-/* Cahier Malin × Notion (version Python) : importer des cours écrits ailleurs (OneNote, Word, PDF, texte).
+/* Cahier Malin (version Python) : importer des cours écrits ailleurs (OneNote, Word, PDF, texte).
    Inséré dans le bloc du script principal au lancement (comme auto-notion.js) : il réutilise S, saveCourse, targets, aiJson…
 
    Un fichier qui mélange plusieurs matières (export PDF d'un bloc-notes OneNote) est découpé par page,
    puis l'IA range chaque page dans une matière et un thème. Résultat : un cours par thème de chaque matière.
-   Un thème qui existe déjà dans l'appli est fusionné avec le cours existant (et ajouté à sa page Notion à 23:00).
-   Les cours importés suivent ensuite le circuit normal : fiches et quiz à 18:00, envoi dans Notion à 23:00. */
+   Un thème qui existe déjà dans l'appli est fusionné avec le cours existant.
+   Les cours importés suivent ensuite le circuit normal : fiches et quiz à 18:00. */
 (function () {
   "use strict";
   const dlg = document.createElement("dialog");
@@ -198,7 +198,7 @@ ${list.map(x => `${x.mid} [${x.matiere}] ${x.text.replace(/\s+/g, " ").slice(0, 
       created++;
     });
     dlg.close();
-    toast(`${created} cours créé${created > 1 ? "s" : ""}, ${merged} fusionné${merged > 1 ? "s" : ""}. Révisions à 18:00, Notion à 23:00.`, "ok");
+    toast(`${created} cours créé${created > 1 ? "s" : ""}, ${merged} fusionné${merged > 1 ? "s" : ""}. Fiches et quiz préparés à 18:00.`, "ok");
     rerender();
   }
 

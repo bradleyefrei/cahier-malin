@@ -1,4 +1,4 @@
-/* Cahier Malin × Notion (version Python) : rien ne se perd à la fermeture.
+/* Cahier Malin (version Python) : rien ne se perd à la fermeture.
    La page enregistre certains changements avec un petit délai (1 à 2 s). Quand on ferme la fenêtre,
    l'appli appelle cmFlush() : tout ce qui est en attente est écrit tout de suite sur le disque.
    Inséré dans le bloc du script principal (comme auto-notion.js) pour voir S, Store, timers, syncEditing. */

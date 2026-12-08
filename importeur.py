@@ -7,6 +7,7 @@
 Chaque cours est rendu en HTML simple pour l'éditeur de l'appli : titres, paragraphes, listes, tableaux, gras/italique.
 """
 import html
+import unicodedata
 import re
 import zipfile
 from datetime import date, datetime
@@ -295,3 +296,173 @@ def read_files(paths):
         errors.append("Pages écartées car elles contiennent des clés ou des jetons secrets : "
                       + ", ".join(c["source"] for c in secrets) + ". Elles ne sont ni importées ni lues par l'IA.")
     return [c for c in found if not c.get("secret")], errors
+
+
+# ---------- cours déjà rangés sur l'ordinateur : Mes cours\<Matière>\<date - titre>\ ----------
+def _inline(s):
+    s = esc(s)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+    s = re.sub(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])", r"<i>\1</i>", s)
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    return s
+
+
+def md_to_html(md):
+    """Markdown simple (celui que l'appli écrit dans cours.md) vers le HTML de l'éditeur."""
+    out, stack, para, code = [], [], [], None
+
+    def close_lists(level=0):
+        while len(stack) > level:
+            out.append("</li></%s>" % stack.pop())
+
+    def flush():
+        if para:
+            out.append("<p>" + "<br>".join(_inline(x) for x in para) + "</p>")
+            para.clear()
+
+    for line in md.splitlines():
+        if code is not None:
+            if line.strip().startswith("```"):
+                out.append("<pre>" + esc("\n".join(code)) + "</pre>"); code = None
+            else:
+                code.append(line)
+            continue
+        if line.strip().startswith("```"):
+            flush(); close_lists(); code = []; continue
+        m = re.match(r"^(\s*)([-*•]|\d+[.)])\s+(.*)", line)
+        if m:
+            flush()
+            level = len(m.group(1).replace("\t", "  ")) // 2 + 1
+            tag = "ol" if m.group(2)[0].isdigit() else "ul"
+            if level > len(stack):
+                while len(stack) < level:
+                    out.append("<%s><li>" % tag); stack.append(tag)
+            else:
+                close_lists(level)
+                out.append("</li><li>")
+            out.append(_inline(m.group(3)))
+            continue
+        s = line.strip()
+        if not s:
+            flush(); close_lists(); continue
+        h = re.match(r"^(#{1,6})\s+(.*)", s)
+        if h:
+            flush(); close_lists()
+            n = min(3, max(2, len(h.group(1))))
+            out.append(f"<h{n}>{_inline(h.group(2))}</h{n}>"); continue
+        if s.startswith(">"):
+            flush(); close_lists(); out.append("<blockquote>" + _inline(s.lstrip("> ")) + "</blockquote>"); continue
+        if re.fullmatch(r"\|?\s*:?-{3,}.*", s):
+            continue  # ligne de séparation d'un tableau
+        if stack:
+            close_lists()
+        para.append(s.strip("|").replace("|", " · ") if s.startswith("|") else s)
+    flush(); close_lists()
+    if code:
+        out.append("<pre>" + esc("\n".join(code)) + "</pre>")
+    return "".join(out)
+
+
+def parse_kit(md):
+    """Relit « fiches et quiz.md » (écrit par l'appli) pour retrouver les fiches sans repasser par l'IA."""
+    kit = {"fiches": [], "flashcards": [], "quiz": [], "mnemos": [], "feynman": [], "carte_mentale": {}}
+    sec, cur = None, None
+    for line in md.splitlines():
+        s = line.rstrip()
+        m = re.match(r"^## Fiche \d+\s*:\s*(.*)", s)
+        if m:
+            sec, cur = "fiche", {"titre": m.group(1).strip(), "essentiel": [], "astuce": ""}
+            kit["fiches"].append(cur); continue
+        m = re.match(r"^## Carte mentale\s*:\s*(.*)", s)
+        if m:
+            sec = "carte"; kit["carte_mentale"] = {"centre": m.group(1).strip(), "branches": []}; continue
+        if s.startswith("## "):
+            t = s[3:].lower()
+            sec = ("flash" if "flashcard" in t else "quiz" if t.startswith("quiz") else "mnemo" if "mnémo" in t
+                   else "feynman" if "feynman" in t else None)
+            continue
+        if not s.strip() or s.startswith("# "):
+            continue
+        if sec == "fiche":
+            a = re.match(r"^\*Astuce\s*:\s*(.*)\*$", s.strip())
+            if a:
+                cur["astuce"] = a.group(1)
+            elif s.startswith("- "):
+                cur["essentiel"].append(s[2:].strip())
+        elif sec == "flash":
+            f = re.match(r"^- \*\*(.+?)\*\*\s*→\s*(.*)", s)
+            if f:
+                kit["flashcards"].append({"q": f.group(1).strip(), "r": f.group(2).strip()})
+        elif sec == "quiz":
+            q = re.match(r"^\d+\.\s+(.*)", s)
+            ch = re.match(r"^\s+- [A-D]\.\s?(.*)", s)
+            ex = re.match(r"^\s+\*(.*)\*$", s)
+            if q:
+                kit["quiz"].append({"question": q.group(1).strip(), "choix": [], "bonne": 0, "explication": ""})
+            elif ch and kit["quiz"]:
+                txt = ch.group(1).rstrip()
+                if txt.endswith("✔"):
+                    kit["quiz"][-1]["bonne"] = len(kit["quiz"][-1]["choix"]); txt = txt[:-1].rstrip()
+                kit["quiz"][-1]["choix"].append(txt.strip())
+            elif ex and kit["quiz"]:
+                kit["quiz"][-1]["explication"] = ex.group(1).strip()
+        elif sec == "mnemo" and s.startswith("- "):
+            p, _, a = s[2:].partition(" : ")
+            kit["mnemos"].append({"pour": p.strip(), "astuce": a.strip()})
+        elif sec == "feynman" and s.startswith("- "):
+            kit["feynman"].append(s[2:].strip())
+        elif sec == "carte" and s.startswith("- "):
+            b = re.match(r"^- \*\*(.+?)\*\*\s*:\s*(.*)", s)
+            if b:
+                kit["carte_mentale"]["branches"].append({"titre": b.group(1), "feuilles": [x.strip() for x in b.group(2).split(",") if x.strip()]})
+    if not kit["carte_mentale"]:
+        del kit["carte_mentale"]
+    return kit if (kit["fiches"] or kit["flashcards"] or kit["quiz"]) else None
+
+
+def _read(p):
+    try:
+        return p.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _key(rel):
+    """Windows ne distingue pas majuscules et minuscules : « Culture Générale » = « Culture générale »."""
+    return unicodedata.normalize("NFC", str(rel)).replace("\\", "/").strip("/").casefold()
+
+
+def scan_folders(root, known, skip=()):
+    """Dossiers de cours sur le disque que l'appli ne connaît pas encore (known = dossiers déjà dans l'appli,
+    skip = dossiers de cours déjà fusionnés avec un autre : renvoyés à part, pour la corbeille)."""
+    root, found, merged = Path(root), [], []
+    known, skip = {_key(k) for k in known or []}, {_key(k) for k in skip or []}
+    if not root.is_dir():
+        return {"found": found, "merged": merged}
+    for sub in sorted(root.iterdir()):
+        if not sub.is_dir() or sub.name.startswith(("_", ".")):
+            continue
+        for d in sorted(sub.iterdir()):
+            rel = f"{sub.name}/{d.name}"
+            if not d.is_dir() or _key(rel) in known:
+                continue
+            if _key(rel) in skip:
+                merged.append(rel); continue
+            md = _read(d / "cours.md")
+            raw = _read(d / "texte d'origine.txt") or _read(d / "transcription.txt")
+            if len((md or raw).strip()) < 40:
+                continue
+            m = re.match(r"^(\d{4}-\d{2}-\d{2})\s*-\s*(.*?)(?:\s*\([0-9a-z]{4}\))?$", d.name)
+            date, title = (m.group(1), m.group(2)) if m else ("", d.name)
+            lines = md.splitlines()
+            if lines and lines[0].startswith("# "):
+                title = lines[0][2:].strip() or title
+                lines = lines[1:]
+                if lines and re.match(r"^\*.*·.*\*$", lines[0].strip()):
+                    lines = lines[1:]
+            body = "\n".join(lines).strip()
+            kit = parse_kit(_read(d / "fiches et quiz.md"))
+            found.append({"folder": rel, "subject": sub.name, "date": date, "title": title.strip(" •"),
+                          "html": md_to_html(body) if body else "<p>" + esc(raw[:2000]) + "</p>",
+                          "raw": raw[:MAX_CHARS], "kit": kit})
+    return {"found": found, "merged": merged}
