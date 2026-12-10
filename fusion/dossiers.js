@@ -4,6 +4,7 @@
      avec ses fiches et son quiz s'ils sont déjà écrits dans « fiches et quiz.md ».
    - Pas de doublon : si le même cours est déjà dans l'appli (même titre dans la même matière, ou au moins
      85 % du même texte), le dossier en trop part dans Mes cours\_Corbeille (ses fiches sont reprises si besoin).
+   - Les quiz abîmés (réponses réduites à des lettres) sont réparés ou refaits.
    - Ensuite, les cours qui n'ont pas encore leurs fiches sont préparés tout de suite par l'IA. */
 
 const DIR_RENAME = {
@@ -61,6 +62,10 @@ async function syncFolders() {
     toast(`Mes cours : ${added} cours retrouvé${added > 1 ? "s" : ""} sur l'ordinateur` +
       (dup ? `, ${dup} doublon${dup > 1 ? "s" : ""} mis de côté (Mes cours\\_Corbeille)` : "") + ".", "ok");
     try { rerender(); } catch (e) {}
+  }
+  // quiz abîmés (réponses réduites à « A, B, C, D ») : réparés, sinon marqués pour être refaits par l'IA
+  for (const c of courses()) {
+    if (c.kit && typeof c.kit === "object" && c.kit.qv !== 2) { try { fixQuiz(c.kit); saveCourse(c, true); } catch (e) {} }
   }
   // fiches tout de suite pour les cours qui n'en ont pas encore
   setTimeout(() => { try { if (pendingC().length) autoRun(true); } catch (e) {} }, 4000);

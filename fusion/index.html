@@ -1074,9 +1074,61 @@ NOTES (partie ${i+1}/${n}) :
 ${part}
 """`;
 }
+const kitSrc=c=>c.notes?'COURS (JSON) :\n'+JSON.stringify(c.notes):'COURS :\n"""\n'+(c.fromNotion&&c.raw?c.raw:plainOf(c.html)).slice(0,60000)+'\n"""';
+/* Le quiz de l'IA locale arrive parfois abîmé : réponses réduites à « A, B, C, D » (leur texte est collé dans la question,
+   ou perdu). On répare ce qui peut l'être, on écarte le reste, et le cours est marqué pour refaire son quiz. */
+const QLET=/^\s*[\(\[]?[A-Da-d][\)\].:]?\s*$/;
+function splitOpts(t){ // « Question ?\n(A) x (B) y » ou « Choix : A) x B) y »
+  t=String(t||'');const re=/(?:\(([A-D])\)|(?:^|\s)([A-D])\))\s+/g,at=[];let m,want=0;
+  while((m=re.exec(t))){if((m[1]||m[2])==='ABCD'[want]){at.push({i:m.index,end:re.lastIndex});want++}}
+  if(at.length<2)return null;
+  const opts=at.map((a,k)=>t.slice(a.end,k+1<at.length?at[k+1].i:t.length).trim().replace(/[;,]$/,'').trim());
+  return {q:t.slice(0,at[0].i).replace(/\s*Choix\s*:?\s*$/i,'').trim(),opts};
+}
+function fixQuiz(k){
+  if(!k||typeof k!=='object')return 0;
+  let drop=0;const out=[];
+  for(const q0 of arr(k.quiz)){
+    if(!q0||typeof q0!=='object'||Array.isArray(q0)){drop++;continue}
+    const q={...q0};
+    if(q.question==null&&q['question:']!=null)q.question=q['question:'];
+    delete q['question:'];
+    let text=String(q.question||'').trim();
+    let ch=arr(q.choix).filter(x=>typeof x==='string'||typeof x==='number').map(x=>String(x).trim());
+    if(!ch.length||ch.every(x=>QLET.test(x))||ch.length<2){
+      const sp=splitOpts(text)||(ch.length?splitOpts(ch[0]):null);
+      if(sp&&sp.opts.every(Boolean)){if(sp.q&&splitOpts(text))text=sp.q;ch=sp.opts}
+    }
+    ch=ch.map(x=>x.replace(/^\s*(?:\(?[A-D]\)|[A-D]\.)\s+/,''));
+    let b=typeof q.bonne==='string'&&/^\s*[A-D]\s*$/i.test(q.bonne)?'ABCD'.indexOf(q.bonne.trim().toUpperCase()):Number(q.bonne);
+    if(!text||ch.length<2||ch.length>6||ch.some(x=>!x||QLET.test(x))||!(b>=0&&b<ch.length)){drop++;continue}
+    out.push({...q,question:text,choix:ch,bonne:b});
+  }
+  k.quiz=out;k.qv=2;
+  if(drop)k.qRedo=true;else delete k.qRedo;
+  return drop;
+}
+function quizPrompt(c){
+  return `Tu écris un quiz de révision (QCM) pour un élève francophone de BTS SIO, à partir du cours ci-dessous. Utilise le tutoiement. Couvre tout le cours.
+Réponds uniquement avec un objet JSON :
+{"quiz":[{"question":"la question seule","choix":["texte complet de la réponse 1","texte complet de la réponse 2","texte complet de la réponse 3","texte complet de la réponse 4"],"bonne":0,"explication":"pourquoi, en une phrase"}]}
+8 à 10 questions. Chaque élément de "choix" contient le TEXTE ENTIER de la réponse : jamais une simple lettre A, B, C ou D, et pas de lettre devant. Les réponses ne sont jamais écrites dans la question. "bonne" = index 0-3 de la bonne réponse, varie sa position, pièges plausibles.
+
+${kitSrc(c)}`;
+}
+async function regenQuiz(c,silent){
+  try{
+    const r=await aiJson(quizPrompt(c),'Nouveau quiz',['Écriture des questions…','Choix des pièges…','Vérification des réponses…'],silent);
+    const k={quiz:Array.isArray(r)?r:arr(r&&r.quiz)};fixQuiz(k);
+    if(k.quiz.length<3)throw{code:'bad_shape'};
+    c.kit.quiz=k.quiz;c.kit.qv=2;delete c.kit.qRedo;if(QZ&&QZ.id===c.id)QZ=null;await saveCourse(c);
+    if(!silent){toast('Nouveau quiz prêt.','ok');renderCourse()}
+    return true;
+  }catch(e){if(!silent){if(!(e&&e.code==='cancelled'))toast(aiErr(e),'err')}else S.autoErr=aiErr(e);return false}
+}
 function kitPrompt(c){
   const days=c.examDate?diffDays(today(),c.examDate):null;
-  const src=c.notes?'COURS (JSON) :\n'+JSON.stringify(c.notes):'COURS :\n"""\n'+(c.fromNotion&&c.raw?c.raw:plainOf(c.html)).slice(0,60000)+'\n"""';
+  const src=kitSrc(c);
   const local=useLocalAi();
   return `Tu crées un kit de révision motivant pour un élève francophone de BTS SIO, à partir du cours ci-dessous.${days!==null?' Le contrôle a lieu dans '+days+' jour(s).':''}
 Les révisions se font le soir entre 21h et 23h : contenus courts, percutants, ludiques, jamais ennuyeux. Utilise le tutoiement. Couvre TOUT le cours.
@@ -1084,11 +1136,11 @@ Les révisions se font le soir entre 21h et 23h : contenus courts, percutants, l
 Réponds uniquement avec un objet JSON :
 {"fiches":[{"titre":"…","essentiel":["4 à 6 puces courtes, mots-clés en **gras**"],"astuce":"un moyen simple de s'en souvenir"}],
 "flashcards":[{"q":"question courte","r":"réponse courte"}],
-"quiz":[{"question":"…","choix":["A","B","C","D"],"bonne":0,"explication":"pourquoi, en une phrase"}],
+"quiz":[{"question":"la question seule","choix":["texte complet de la réponse 1","texte complet de la réponse 2","texte complet de la réponse 3","texte complet de la réponse 4"],"bonne":0,"explication":"pourquoi, en une phrase"}],
 "mnemos":[{"pour":"ce qu'il faut retenir","astuce":"phrase, acronyme ou image mentale"}],
 "feynman":["3 défis du type « Explique à un enfant de 10 ans pourquoi… »"],
 "carte_mentale":{"centre":"thème","branches":[{"titre":"…","feuilles":["2 à 4 mots-clés"]}]}}
-Quantités : ${local?'3 à 4 fiches, 10 à 14 flashcards, 8 à 10 questions de quiz':'3 à 6 fiches, 12 à 24 flashcards, 10 à 15 questions de quiz'} (4 choix, "bonne" = index 0-3 de la bonne réponse, varie sa position, pièges plausibles), 2 à 5 mnémotechniques, 3 défis Feynman, 3 à 6 branches.
+Quantités : ${local?'3 à 4 fiches, 10 à 14 flashcards, 8 à 10 questions de quiz':'3 à 6 fiches, 12 à 24 flashcards, 10 à 15 questions de quiz'} (4 choix ; chaque choix contient le TEXTE ENTIER de la réponse, jamais une simple lettre A, B, C ou D ; les réponses ne sont jamais écrites dans la question ; "bonne" = index 0-3 de la bonne réponse, varie sa position, pièges plausibles), 2 à 5 mnémotechniques, 3 défis Feynman, 3 à 6 branches.
 
 ${src}`;
 }
@@ -1159,7 +1211,7 @@ async function generateKit(c,silent){
     const k=await aiJson(kitPrompt(c),'Préparation des révisions',['Création des fiches de synthèse…','Fabrication des flashcards…','Écriture du quiz et de ses pièges…','Recherche de moyens mnémotechniques…','Dessin de la carte mentale…'],silent);
     if(!k||typeof k!=='object'||!arr(k.flashcards).length)throw{code:'bad_shape'};
     if(c.fromNotion&&c.kit&&arr(c.kit.flashcards).length&&!arr(k.flashcards).length)k.flashcards=c.kit.flashcards;
-    c.kit=k;c.cards={};if(FC&&FC.id===c.id)FC=null;if(QZ&&QZ.id===c.id)QZ=null;await saveCourse(c);
+    fixQuiz(k);c.kit=k;c.cards={};if(FC&&FC.id===c.id)FC=null;if(QZ&&QZ.id===c.id)QZ=null;await saveCourse(c);
     if(silent)return true;
     toast(c.examDate?'Fiches, quiz et planning prêts. Rendez-vous ce soir à 21:00.':'Fiches et quiz prêts.','ok');
     S.current=c.id;S.tab='fiches';if(location.hash!=='#cours-'+c.id)location.hash='cours-'+c.id;else renderCourse();
@@ -1424,8 +1476,10 @@ function fcView(c){
 }
 function fcAnswer(ok){const c=cur(),idx=FC.order[FC.i];c.cards[idx]=ok?Math.min(3,(c.cards[idx]||1)+1):1;if(ok){FC.ok++;addXp(5)}FC.i++;FC.flip=false;saveCourse(c,true);renderCourse()}
 function quizView(c){
+  if(c.kit.qv!==2){fixQuiz(c.kit);QZ=null;saveCourse(c,true)}
   const qs=arr(c.kit.quiz);
-  if(!qs.length)return emptyKitPart('quiz');
+  const redo=`<div class="row" style="margin-top:12px"><button class="btn" data-requiz>🔄 Refaire le quiz avec l'IA</button></div>`;
+  if(!qs.length)return c.kit.qRedo?`<div class="empty"><h2>Quiz à refaire</h2><p class="muted">Les réponses de ce quiz étaient illisibles (seulement des lettres). L'IA va en écrire un nouveau${settings().auto?' lors de la prochaine rédaction automatique':''}, ou tout de suite :</p>${redo}</div>`:emptyKitPart('quiz');
   if(!QZ||QZ.id!==c.id)QZ={id:c.id,order:shuffle(qs.map((_,i)=>i)),i:0,score:0,combo:0,pick:null};
   if(QZ.i>=QZ.order.length){
     const pct=Math.round(QZ.score/QZ.order.length*100);
@@ -1433,7 +1487,7 @@ function quizView(c){
     return `<div class="panel" style="text-align:center"><span class="label">Résultat</span><div class="score">${pct} %</div><p>${pct>=80?'Excellent, tu es prêt.':pct>=50?'Bonne base. Refais les flashcards puis retente.':'Relis les fiches, puis retente : ça va venir.'} Meilleur score : ${+c.quizBest} %.</p><div class="row" style="justify-content:center"><button class="btn main" data-qzr>Rejouer</button><button class="btn" data-tab="fiches">Relire les fiches</button></div></div>`;
   }
   const q=qs[QZ.order[QZ.i]],good=Number(q.bonne);
-  return `<div class="row between"><span class="small muted">Question ${QZ.i+1}/${QZ.order.length} · score ${QZ.score}</span>${QZ.combo>=2?`<span class="pill ok">Série de ${QZ.combo} !</span>`:''}</div>
+  return (c.kit.qRedo?`<p class="note warn small">Quelques questions de ce quiz étaient illisibles et ont été retirées. <button class="btn ghost" data-requiz>Refaire le quiz</button></p>`:'')+`<div class="row between"><span class="small muted">Question ${QZ.i+1}/${QZ.order.length} · score ${QZ.score}</span>${QZ.combo>=2?`<span class="pill ok">Série de ${QZ.combo} !</span>`:''}</div>
   <div class="bar" style="margin-top:8px"><i style="width:${(QZ.i/QZ.order.length*100).toFixed(1)}%"></i></div>
   <h2 style="font:700 21px/1.3 Archivo,sans-serif;margin:16px 0 4px">${fmt(q.question)}</h2>
   <div class="choices">${arr(q.choix).map((ch,i)=>{let cls='';if(QZ.pick!=null){if(i===good)cls='good';else if(i===QZ.pick)cls='bad'}return `<button class="choice ${cls}" data-pick="${i}" ${QZ.pick!=null?'aria-disabled="true"':''}><b>${'ABCD'[i]}</b><span>${fmt(ch)}</span></button>`}).join('')}</div>
@@ -1477,6 +1531,7 @@ document.addEventListener('click',e=>{
   if(t.hasAttribute('data-send')){openSend(c);return}
   if(t.hasAttribute('data-exam')){askExam(c,c.notes&&c.notes.date_controle_mentionnee);return}
   if(t.hasAttribute('data-kit')){generateKit(c);return}
+  if(t.hasAttribute('data-requiz')){regenQuiz(c);return}
   if(t.hasAttribute('data-folder')){openFolder(c);return}
   if(t.dataset.md){if(D.full){exportCourse(c).then(()=>toast('Fichiers mis à jour dans '+folderLabel(c),'ok')).catch(e=>toast('Rangement impossible : '+e.message,'err'));return}const k=t.dataset.md==='kit';saveFile(k?'fiches et quiz.md':'cours.md',k?kitMd(c):courseMd(c));return}
   if(t.hasAttribute('data-flip')){FC.flip=!FC.flip;renderCourse();return}
@@ -1815,7 +1870,7 @@ async function importOldApp(){
 
 /* ---------- rédaction automatique chaque soir (Cahier Malin) ---------- */
 let autoBusy=false,autoRetry=0;
-const pendingC=()=>S.courses.filter(c=>c.kind==='course'&&(c.status!=='ready'||!c.kit)&&(plainOf(c.html).trim().length>=40||c.notes)&&!(c===editing&&viewOf()==='ecrire')&&!(R.course===c&&(R.on||R.finishing)));
+const pendingC=()=>S.courses.filter(c=>c.kind==='course'&&(c.status!=='ready'||!c.kit||c.kit.qRedo)&&(plainOf(c.html).trim().length>=40||c.notes)&&!(c===editing&&viewOf()==='ecrire')&&!(R.course===c&&(R.on||R.finishing)));
 function setAuto(t){const ch=$('#autoChip');ch.hidden=!t;ch.textContent=t?'⚙ '+t:''}
 function autoLine(){
   const st=settings(),n=pendingC().length;
@@ -1841,6 +1896,7 @@ async function autoRun(force){
     setAuto('Rédaction auto : '+(c.title||'cours sans titre')+'…');
     if(c.status!=='ready'){if(await generateNotes(c,true))ok++;else{fail++;continue}}
     if(!c.kit){setAuto('Révisions auto : '+(c.title||'cours')+'…');if(await generateKit(c,true))ok++;else fail++}
+    else if(c.kit.qRedo){setAuto('Nouveau quiz : '+(c.title||'cours')+'…');if(await regenQuiz(c,true))ok++;else fail++}
   }
   autoBusy=false;setAuto('');
   if(!fail){S.profile.lastAuto=today();saveProfile()}
