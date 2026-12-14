@@ -15,8 +15,38 @@ const DIR_RENAME = {
   "Cybersécurité des services informatiques": "Cybersécurité (BTS, première année)",
   "Support et mise à disposition de services informat": "Support",
   "Culture General": "Culture générale",
+  "Eco Management": "CEJM",
+  "Eco Mangement": "CEJM",
+  "Droit": "CEJM",
 };
 let dirSynced = false;
+
+/* Économie, management et droit font partie du CEJM (culture économique, juridique et managériale) :
+   un cours rangé dans l'une de ces matières passe en CEJM, et son dossier va dans Mes cours\CEJM.
+   Fait à l'ouverture puis chaque minute (un nouveau cours créé dans « Eco Management » est rangé aussitôt). */
+const TO_CEJM = /^(?:[ée]co(?:nomie)?(?:\s*(?:et|&|-)?\s*mana?ge?ment)?|mana?ge?ment|droit|juridique)$/i;
+let cejmBusy = false;
+async function mergeIntoCejm() {
+  if (cejmBusy || !S.loaded) return 0;
+  cejmBusy = true;
+  let n = 0;
+  try {
+    const all = S.courses.filter(c => c && c.kind === "course");
+    const ref = all.find(c => c.subject === "CEJM" && c.subjectId && c.subjectId !== "new");
+    for (const c of all) {
+      if (!TO_CEJM.test(String(c.subject || "").trim())) continue;
+      if (R.course === c && (R.on || R.finishing)) continue;   // cours en train d'être enregistré : à la vérification suivante
+      c.subject = "CEJM";
+      c.subjectId = ref ? ref.subjectId : "new";
+      delete c.webKey;
+      if (D.full && dev.root && c.folder) { try { await courseFolder(c); } catch (e) { console.warn("dossier CEJM", e); } }
+      saveCourse(c, true);
+      n++;
+    }
+    if (n) { toast(`📚 ${n} cours d'Eco Management / Droit rangé${n > 1 ? "s" : ""} dans CEJM.`, "ok"); try { rerender(); } catch (e) {} }
+  } finally { cejmBusy = false; }
+  return n;
+}
 
 async function syncFolders() {
   if (dirSynced || !S.loaded || !D.full || !dev.root || !(window.pywebview && window.pywebview.api)) return;
@@ -73,6 +103,7 @@ async function syncFolders() {
     // documents déjà ajoutés avant cette version : un cours mal enregistré est réécrit avec leur texte
     try { if (checkNotesRedo(c)) saveCourse(c, true); } catch (e) {}
   }
+  await mergeIntoCejm();
   await syncDocs();
   // fiches tout de suite pour les cours qui n'en ont pas encore
   setTimeout(() => { try { if (pendingC().length) autoRun(true); } catch (e) {} }, 4000);
@@ -129,7 +160,7 @@ async function syncDocs() {
   } catch (e) { console.warn("documents des cours", e); return 0; }
   finally { docsBusy = false; }
 }
-setInterval(() => { syncDocs(); }, 60000);
+setInterval(() => { mergeIntoCejm().then(() => syncDocs()); }, 60000);
 window.cmSyncDocs = syncDocs;
 
 /* Mes cours\_Corbeille vidée le 30 de chaque mois (le dernier jour en février) pour libérer de la place.
