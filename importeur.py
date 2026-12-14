@@ -16,6 +16,7 @@ from xml.etree import ElementTree as ET
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MAX_CHARS = 200_000
+NL = chr(10)
 MONTHS = {m: i for i, m in enumerate(["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
                                       "septembre", "octobre", "novembre", "décembre"], 1)}
 
@@ -274,18 +275,26 @@ def read_pptx(path):
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".webp"}
 
 
-def read_image(path):
-    """Une photo (tableau, polycopié, cahier) : texte lu par la reconnaissance de texte de Windows (gratuite, sur le PC)."""
+def read_image(path, describe=None):
+    """Une image (photo de tableau, schéma, capture, cahier) : texte lu par la reconnaissance de texte de Windows,
+    et, si describe est donné, ce que montre l'image décrit par l'IA locale (gratuite, sur le PC)."""
     import subprocess
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("ocr.ps1")), str(path)],
                        capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     text = r.stdout.decode("utf-8", "replace").strip()
-    if r.returncode != 0 and not text:
-        raise ValueError("photo illisible (" + (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["format inconnu"])[0][:120] + ")")
+    if r.returncode != 0 and not text:  # Windows n'a pas pu ouvrir l'image : inutile de la montrer à l'IA
+        raise ValueError("photo illisible : fichier abîmé ou format d'image non pris en charge")
     lines = [l.strip() for l in text.splitlines() if l.strip()]
-    html_body = f"<p><i>Texte lu sur la photo {esc(Path(path).name)}</i></p>" + "".join(f"<p>{esc(l)}</p>" for l in lines)
+    desc = (describe(path) or "").strip() if describe else ""
+    html_body = ""
+    if desc:
+        html_body += "<p><b>Ce que montre l'image :</b></p>" + md_to_html(desc)
+    if lines:
+        html_body += "<p><b>Texte lu sur l'image :</b></p>" + "".join(f"<p>{esc(l)}</p>" for l in lines)
+    parts = (["Ce que montre l'image : " + desc] if desc else []) + (["Texte lu sur l'image :"] + lines if lines else [])
+    full = NL.join(parts).strip()
     when = datetime.fromtimestamp(Path(path).stat().st_mtime).date().isoformat()
-    return [course(Path(path).stem, html_body, "\n".join(lines), when, Path(path).name)] if len(text) >= 20 else []
+    return [course(Path(path).stem, html_body, full, when, Path(path).name)] if len(full) >= 20 else []
 
 
 def read_text(path):
@@ -314,7 +323,7 @@ def read_text(path):
     return [course(title or Path(path).stem, "".join(parts), text, when, Path(path).name)] if len(text.strip()) >= 20 else []
 
 
-def read_files(paths):
+def read_files(paths, describe=None):
     """Lit les fichiers choisis. Renvoie (cours trouvés, erreurs)."""
     found, errors = [], []
     for p in paths:
@@ -329,7 +338,7 @@ def read_files(paths):
             elif ext == ".pptx":
                 found += read_pptx(p)
             elif ext in IMAGE_EXT:
-                found += read_image(p)
+                found += read_image(p, describe)
             else:
                 errors.append(f"{Path(p).name} : format non pris en charge (utilise .docx, .pdf, .pptx, .txt, .md ou une photo)")
         except Exception as e:  # fichier abîmé, protégé par mot de passe…
@@ -493,11 +502,11 @@ def _doc_files(d):
         yield f, f"{st.st_size}-{int(st.st_mtime)}"
 
 
-def read_doc(f):
+def read_doc(f, describe=None):
     """Un document en un seul morceau : {html, text} ou {error}."""
     if f.suffix.lower() not in DOC_EXT:
         return {"error": "format non lu par l'appli (elle lit les PDF, Word, PowerPoint, fichiers texte et photos)"}
-    found, errors = read_files([str(f)])
+    found, errors = read_files([str(f)], describe)
     text = "\n\n".join(c["text"] for c in found).strip()
     if len(text) < 40:
         why = errors[0].split(" : ", 1)[-1] if errors else ("aucun texte lisible sur la photo (écriture trop petite, floue ou à la main ?)"
@@ -506,7 +515,7 @@ def read_doc(f):
     return {"html": "".join(c["html"] for c in found)[:MAX_CHARS], "text": text[:MAX_CHARS]}
 
 
-def scan_docs(root, items):
+def scan_docs(root, items, describe=None):
     """Pour chaque cours {id, folder, seen:{nom: signature}} : documents nouveaux ou modifiés, et noms encore présents."""
     out = {}
     for it in items or []:
@@ -518,12 +527,12 @@ def scan_docs(root, items):
             present.append(f.name)
             if seen.get(f.name) == sig:
                 continue
-            new.append({"name": f.name, "sig": sig, **read_doc(f)})
+            new.append({"name": f.name, "sig": sig, **read_doc(f, describe)})
         out[it["id"]] = {"new": new, "present": present}
     return out
 
 
-def scan_folders(root, known, skip=()):
+def scan_folders(root, known, skip=(), describe=None):
     """Dossiers de cours sur le disque que l'appli ne connaît pas encore (known = dossiers déjà dans l'appli,
     skip = dossiers de cours déjà fusionnés avec un autre : renvoyés à part, pour la corbeille)."""
     root, found, merged = Path(root), [], []
@@ -546,7 +555,7 @@ def scan_folders(root, known, skip=()):
                 # dossier créé à la main avec seulement des documents : ils deviennent le cours
                 parts = []
                 for f, sig in _doc_files(d):
-                    r = read_doc(f)
+                    r = read_doc(f, describe)
                     if r.get("text"):
                         parts.append(r); docs[f.name] = sig
                 if not parts:

@@ -142,6 +142,10 @@ window.cmCourseInfo = (part, word) => {
   if (!c) return null;
   return { id: c.id, title: c.title, subject: c.subject, date: c.createdAt, htmlLen: (c.html || "").length,
     docs: Object.fromEntries(Object.entries(c.docs || {}).map(([n, d]) => [n, d.error || (d.inCourse ? "dans le cours" : "texte " + (d.text || "").length)])),
-    kitRedo: !!c.kitRedo, pending: pendingC().includes(c), promptHas: word ? kitPrompt(c).includes(word) : null };
+    kitRedo: !!c.kitRedo, pending: pendingC().includes(c), promptHas: word ? kitPrompt(c).includes(word) : null,
+    recLang: recLang(c), recHint: recHint(c), webTerms: webTerms(c) };
 };
 window.cmShowCourse = id => { location.hash = "cours-" + id; };
+window.cmTestWeb = part => { const c = S.courses.find(x => x && x.folder && x.folder.includes(part)); window._web = null;
+  addWeb(c).then(() => { window._web = [arr(c.web).map(x => x.title), kitPrompt(c).includes("COMPLÉMENTS TROUVÉS SUR INTERNET")]; }); };
+window.cmTestWebResult = () => window._web;

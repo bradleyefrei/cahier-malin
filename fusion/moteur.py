@@ -106,6 +106,7 @@ class Transcriber:
         self.lock = threading.Lock()
         self.buf, self.buf_len = [], 0
         self.tail = ""
+        self.hint = ""  # matière, titre et vocabulaire du cours : aide Whisper à bien écrire les termes
         self.level = 0.0
         self.state = "idle"
         self.stream = None
@@ -281,7 +282,7 @@ class Transcriber:
                 condition_on_previous_text=False,
                 language=None if self.lang == "auto" else self.lang,
                 multilingual=self.lang == "auto",
-                initial_prompt=self.tail[-200:] or None,
+                initial_prompt=((self.hint + " " + self.tail[-200:]).strip()[-450:]) or None,
             )
             parts = []
             for s in segments:
@@ -557,6 +558,8 @@ def main():
                     tr.load()
             elif c == "start":
                 tr.configure(m.get("model"), m.get("lang"))
+                tr.hint = str(m.get("hint") or "")[:300]
+                tr.tail = ""
                 tr.start(m.get("mic"))
             elif c == "stop":
                 tr.stop()

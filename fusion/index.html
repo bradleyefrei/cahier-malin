@@ -1078,7 +1078,27 @@ ${part}
 const docsSrc=c=>{const ds=Object.entries(c.docs||{}).filter(([,d])=>d&&d.text);if(!ds.length)return'';
   const per=Math.max(4000,Math.floor(40000/ds.length));
   return '\n\nDOCUMENTS AJOUTÉS AU COURS (ils le complètent : intègre leur contenu dans les fiches, les flashcards et le quiz) :\n'+ds.map(([n,d])=>'--- '+n+' ---\n"""\n'+d.text.slice(0,per)+'\n"""').join('\n')};
-const kitSrc=c=>(c.notes?'COURS (JSON) :\n'+JSON.stringify(c.notes):'COURS :\n"""\n'+(c.fromNotion&&c.raw?c.raw:plainOf(c.html)).slice(0,60000)+'\n"""')+docsSrc(c);
+/* compléments trouvés sur internet (Wikipédia, gratuit) pour vérifier et compléter les fiches et le quiz */
+function webTerms(c){return keyTerms(c,6)}
+async function addWeb(c){
+  if(!(window.pywebview&&window.pywebview.api&&window.pywebview.api.web_lookup))return;
+  const terms=webTerms(c);if(!terms.length)return;
+  const key=terms.join('|');if(c.webKey===key&&Array.isArray(c.web))return;  // déjà cherché pour ces notions
+  const sj=(c.subject||'').toLowerCase();
+  const ctx=/math/.test(sj)?'mathématiques':/cejm|droit|culture/.test(sj)?'droit':/[ée]co|management|gestion/.test(sj)?'économie':/anglais|english/.test(sj)?'anglais':'informatique';
+  try{
+    const r=await window.pywebview.api.web_lookup(terms,ctx);if(!Array.isArray(r))return;
+    // on ne garde que les articles qui parlent vraiment du cours (« LFI » ou « Front » peuvent tomber sur de la politique…)
+    const words=t=>new Set((String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').match(/[a-z]{5,}/g)||[]));
+    const course=words(plainOf(c.html)+' '+(c.raw||'')+' '+Object.values(c.docs||{}).map(d=>d.text||'').join(' '));
+    c.web=r.filter(x=>{if(!x||!x.extract)return false;const tw=words(x.term);let n=0;let all=0;for(const w of words(x.extract))if(!tw.has(w)){all++;if(course.has(w))n++}return n>=5&&n/Math.max(1,all)>=0.3});
+    c.web=c.web.filter((x,i,a)=>a.findIndex(y=>y.title===x.title)===i);  // sans doublon
+    c.webKey=key;
+  }catch(e){}
+}
+const webSrc=c=>{const w=arr(c.web);if(!w.length)return'';
+  return '\n\nCOMPLÉMENTS TROUVÉS SUR INTERNET (Wikipédia). Sers-t\'en pour corriger les mots mal transcrits, vérifier les définitions et compléter les fiches et le quiz, UNIQUEMENT quand ils parlent bien du sujet du cours ; en cas de désaccord, c\'est le cours du prof qui compte :\n'+w.map(x=>'- '+x.title+' : '+String(x.extract).slice(0,900)).join('\n')};
+const kitSrc=c=>(c.notes?'COURS (JSON) :\n'+JSON.stringify(c.notes):'COURS :\n"""\n'+(c.fromNotion&&c.raw?c.raw:plainOf(c.html)).slice(0,60000)+'\n"""')+docsSrc(c)+webSrc(c);
 /* Le quiz de l'IA locale arrive parfois abîmé : réponses réduites à « A, B, C, D » (leur texte est collé dans la question,
    ou perdu). On répare ce qui peut l'être, on écarte le reste, et le cours est marqué pour refaire son quiz. */
 const QLET=/^\s*[\(\[]?[A-Da-d][\)\].:]?\s*$/;
@@ -1212,6 +1232,7 @@ $('#aiCancel').addEventListener('click',()=>applyAi('cancel'));
 async function generateKit(c,silent){
   if(!plainOf(c.html).trim()&&!c.notes){if(!silent)toast('Ce cours est vide : écris-le avant de préparer les révisions.','err');return false}
   try{
+    await addWeb(c);
     const k=await aiJson(kitPrompt(c),'Préparation des révisions',['Création des fiches de synthèse…','Fabrication des flashcards…','Écriture du quiz et de ses pièges…','Recherche de moyens mnémotechniques…','Dessin de la carte mentale…'],silent);
     if(!k||typeof k!=='object'||!arr(k.flashcards).length)throw{code:'bad_shape'};
     if(c.fromNotion&&c.kit&&arr(c.kit.flashcards).length&&!arr(k.flashcards).length)k.flashcards=c.kit.flashcards;
@@ -1454,6 +1475,7 @@ function renderCourse(){
 function courseView(c){
   let h=`<div class="paper read"><div class="viewer">${sanitize(c.html,true)||'<p class="muted">Ce cours est vide. Clique sur « Modifier » pour l\'écrire.</p>'}</div></div>`;
   h+=`<div class="panel"><h3>Une question sur ce cours ?</h3><form class="ask" id="askF"><input id="askQ" placeholder="ex. Je ne comprends pas la différence entre…" autocomplete="off" aria-label="Ta question"><button class="btn main">Demander</button></form><div class="answer" id="askA" role="status"></div></div>`;
+  if(arr(c.web).length)h+=`<details class="panel"><summary>🌐 Compléments trouvés sur internet (Wikipédia) pour les fiches et le quiz</summary>${arr(c.web).map(x=>`<p class="small"><b>${escH(x.title)}</b> : ${escH(String(x.extract).slice(0,400))}${String(x.extract).length>400?'…':''}</p>`).join('')}<p class="small muted">L'IA s'en sert seulement quand ça correspond au cours ; c'est le cours du prof qui compte.</p></details>`;
   const docs=Object.entries(c.docs||{}).filter(([,d])=>!d.inCourse);
   if(docs.length)h+=`<div class="panel"><h3>📎 Documents ajoutés au cours</h3><p class="small muted" style="margin:0 0 10px">Posés dans le dossier du cours sur l'ordinateur. L'IA s'en sert pour les fiches, les flashcards et le quiz${c.kitRedo?' (révisions en cours de mise à jour)':''}. Pour en ajouter un, mets-le dans le dossier : il est pris en compte dans la minute.</p>${docs.map(([n,d])=>d.error?`<p class="small">⚠️ <b>${escH(n)}</b> : ${escH(d.error)}</p>`:`<details><summary><b>${escH(n)}</b> <span class="small muted">· ajouté le ${escH(niceDate(d.at))}</span></summary><div class="viewer">${sanitize(d.html||'',true)}</div></details>`).join('')}</div>`;
   if(c.raw)h+=`<details class="panel"><summary>Texte d'origine (avant la rédaction par l'IA)</summary><div class="answer small" id="rawTxt"></div></details>`;
@@ -1690,8 +1712,33 @@ async function recToggle(){
   if(!S.courses.includes(c)){S.courses.push(c);saveCourse(c)}
   if(R.course!==c){R.course=c;R.sid=Date.now().toString(36)}
   try{R.folder=await courseFolder(c)}catch(e){R.folder=null}
-  R.finishing=false;send({cmd:'start',mic:dev.mic===''?null:+dev.mic,model:dev.model,lang:dev.lang});
+  R.finishing=false;send({cmd:'start',mic:dev.mic===''?null:+dev.mic,model:dev.model,lang:recLang(c),hint:recHint(c)});
   setStatus(D.model&&D.model.state==='ready'?'J\'écoute le cours… le texte arrive dans la feuille toutes les 20 à 40 secondes.':'Préparation de la voix (le modèle Whisper se télécharge la première fois, environ 460 Mo)…','');
+}
+/* Pour que Whisper écrive juste : la langue est fixée d'après la matière (au lieu d'être devinée à chaque morceau)
+   et il reçoit la matière, le titre et le vocabulaire déjà vu dans les cours de cette matière. */
+function recLang(c){
+  if(dev.lang!=='auto')return dev.lang;
+  const s=(c.subject||'').toLowerCase();
+  return /anglais|english/.test(s)?'en':s?'fr':'auto';
+}
+function keyTerms(c,max){
+  const t=[],seen=new Set();
+  const add=x=>{x=String(x||'').replace(/\*\*/g,'').replace(/<[^>]+>/g,'').replace(/\s*\(.*?\)\s*/g,' ').replace(/[.:;,!?]+$/,'').trim();
+    const k=x.toLowerCase();if(x.length>=3&&x.length<=40&&x.split(/\s+/).length<=5&&!/!/.test(x)&&!seen.has(k)){seen.add(k);t.push(x)}};
+  arr(c.notes&&c.notes.definitions).forEach(d=>add(d&&d.terme));
+  (String(c.html||'').match(/<(b|strong)>([\s\S]*?)<\/>/g)||[]).forEach(b=>add(plainOf(b)));
+  return t.slice(0,max||12);
+}
+function recHint(c){
+  const s=(c.subject||'').trim(),low=s.toLowerCase();if(!s)return '';
+  const seen=new Set(),terms=[];
+  S.courses.filter(x=>x&&x.kind==='course'&&x!==c&&(x.subject||'').toLowerCase()===low).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))
+    .forEach(x=>keyTerms(x,8).forEach(t=>{const k=t.toLowerCase();if(!seen.has(k)){seen.add(k);terms.push(t)}}));
+  const title=/^Cours [0-9a-z]{4}$/.test(c.title||'')?'':String(c.title||'').replace(/\s*-?\s*\d{1,2}[\/ ]\d{1,2}[\/ ]\d{4}\s*$/,'').trim();
+  let h=`Cours ${/^[aeiouyéèêh]/i.test(s)?"d'":'de '}${s} en BTS SIO${title?' : '+title:''}.`;
+  for(const t of terms){if((h+' '+t).length>290)break;h+=(h.endsWith('.')?' Vocabulaire : ':', ')+t}
+  return h.endsWith('.')?h:h+'.';
 }
 $('#rec').addEventListener('click',recToggle);
 function setRecUi(){
@@ -1886,7 +1933,8 @@ function autoLine(){
 }
 async function autoRun(force){
   const st=settings();
-  if(autoBusy||aiBusy||!S.loaded||(!force&&!st.auto))return;
+  // pendant un enregistrement, l'IA attend : le processeur est pour Whisper (sinon la transcription prend du retard)
+  if(autoBusy||aiBusy||!S.loaded||R.on||(!force&&!st.auto))return;
   if(!(await aiAvailable())){if(force)toast(dev.ai==='ollama'?'L\'IA locale n\'est pas prête (Réglages > IA de rédaction).':'L\'IA n\'est disponible que lorsque l\'app est ouverte depuis claude.ai.','err');return}
   const todo=pendingC();
   if(!force){
@@ -1898,7 +1946,7 @@ async function autoRun(force){
   if(!todo.length){S.profile.lastAuto=today();saveProfile();if(force)toast('Rien à rédiger : tous tes cours sont prêts.','ok');return}
   autoBusy=true;S.autoErr='';let ok=0,fail=0;
   for(const c of todo){
-    if(R.on&&R.course===c)continue;
+    if(R.on)break;
     setAuto('Rédaction auto : '+(c.title||'cours sans titre')+'…');
     if(c.status!=='ready'){if(await generateNotes(c,true))ok++;else{fail++;continue}}
     if(!c.kit||c.kitRedo){setAuto((c.kitRedo?'Révisions avec les documents : ':'Révisions auto : ')+(c.title||'cours')+'…');if(await generateKit(c,true))ok++;else fail++}
@@ -2340,6 +2388,7 @@ class Transcriber:
         self.lock = threading.Lock()
         self.buf, self.buf_len = [], 0
         self.tail = ""
+        self.hint = ""  # matière, titre et vocabulaire du cours : aide Whisper à bien écrire les termes
         self.level = 0.0
         self.state = "idle"
         self.stream = None
@@ -2515,7 +2564,7 @@ class Transcriber:
                 condition_on_previous_text=False,
                 language=None if self.lang == "auto" else self.lang,
                 multilingual=self.lang == "auto",
-                initial_prompt=self.tail[-200:] or None,
+                initial_prompt=((self.hint + " " + self.tail[-200:]).strip()[-450:]) or None,
             )
             parts = []
             for s in segments:
@@ -2791,6 +2840,8 @@ def main():
                     tr.load()
             elif c == "start":
                 tr.configure(m.get("model"), m.get("lang"))
+                tr.hint = str(m.get("hint") or "")[:300]
+                tr.tail = ""
                 tr.start(m.get("mic"))
             elif c == "stop":
                 tr.stop()

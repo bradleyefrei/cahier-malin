@@ -223,15 +223,47 @@ class Api:
                     continue
                 if f:
                     merged.append(f)
-            return importeur.scan_folders(root, known, merged)
+            return importeur.scan_folders(root, known, merged, describe_image)
         except Exception:
             log("Lecture de Mes cours : " + traceback.format_exc())
             return {"found": [], "merged": []}
 
+    def web_lookup(self, terms, subject=""):
+        """Résumés Wikipédia (en français) des notions du cours, pour vérifier et compléter fiches et quiz.
+        Gratuit, sans compte ; seuls les mots-clés du cours sont envoyés."""
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+        out = []
+        ctx = str(subject or "").strip()  # mot de contexte (« informatique », « droit »…) : évite « LFI » -> La France insoumise
+        for i, term in enumerate(list(terms or [])[:6]):
+            if i:
+                time.sleep(1.0)  # Wikipédia limite le nombre de demandes : une par seconde
+            q = urllib.parse.urlencode({"action": "query", "format": "json", "generator": "search", "gsrsearch": (str(term)[:80] + " " + ctx).strip(),
+                                        "gsrlimit": 1, "prop": "extracts", "exintro": 1, "explaintext": 1, "exchars": 1200, "redirects": 1})
+            try:
+                req = urllib.request.Request("https://fr.wikipedia.org/w/api.php?" + q, headers={"User-Agent": "CahierMalin/1.0 (application de revision)"})
+                for attempt in range(2):
+                    try:
+                        with urllib.request.urlopen(req, timeout=8) as r:
+                            pages = (json.loads(r.read().decode("utf-8")).get("query") or {}).get("pages") or {}
+                        break
+                    except urllib.error.HTTPError as e:
+                        if e.code != 429 or attempt:
+                            raise
+                        time.sleep(6)  # trop de demandes : on patiente puis on réessaie une fois
+                for p in pages.values():
+                    ext = (p.get("extract") or "").strip()
+                    if len(ext) > 80 and "peut désigner" not in ext[:200]:  # pas les pages d'homonymie
+                        out.append({"term": term, "title": p.get("title", ""), "extract": ext})
+            except Exception:
+                log("Recherche internet (" + str(term) + ") : " + traceback.format_exc().splitlines()[-1])
+        return out
+
     def course_docs(self, root, items):
         """Documents (PDF, Word, PowerPoint, texte) posés dans le dossier d'un cours, nouveaux ou modifiés."""
         try:
-            return importeur.scan_docs(root, items)
+            return importeur.scan_docs(root, items, describe_image)
         except Exception:
             log("Documents des cours : " + traceback.format_exc())
             return {}
@@ -243,7 +275,7 @@ class Api:
         if not r:
             return None
         paths = [r] if isinstance(r, str) else list(r)
-        found, errors = importeur.read_files(paths)
+        found, errors = importeur.read_files(paths, describe_image)
         return {"courses": found, "errors": errors}
 
     # ----- enregistrer un fichier, notification -----
@@ -300,6 +332,38 @@ def ollama_start():
         subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         log("Ollama allumé pour la soirée")
+
+
+IMAGE_PROMPT = ("Tu aides un élève de BTS SIO à réviser. Décris en français le contenu de cette image (photo du tableau, schéma, "
+                "capture d'écran, polycopié, page de cahier…) : ce qu'elle représente, ses éléments et les liens entre eux, et recopie "
+                "le texte important qu'on y lit. Si c'est un schéma, explique ce qu'il montre. Réponds en quelques phrases ou puces, "
+                "sans inventer ce qu'on ne voit pas.")
+
+
+def describe_image(path):
+    """Ce que montre une image (schéma, dessin, tableau…), décrit par l'IA locale gemma3, qui sait regarder les images.
+    Gratuit et sur le PC ; renvoie "" si l'IA n'est pas disponible (on garde alors seulement le texte lu sur l'image)."""
+    import base64
+    import urllib.request
+    try:
+        data = Path(path).read_bytes()
+        if len(data) > 20_000_000:
+            return ""
+        ollama_start()
+        for _ in range(30):
+            if _ollama_get("/api/version") is not None:
+                break
+            time.sleep(1)
+        body = {"model": "gemma3:4b", "stream": False, "keep_alive": "5m",
+                "messages": [{"role": "user", "content": IMAGE_PROMPT, "images": [base64.b64encode(data).decode("ascii")]}],
+                "options": {"temperature": 0.2, "num_predict": 700, "num_ctx": 4096}}
+        req = urllib.request.Request(OLLAMA_URL + "/api/chat", data=json.dumps(body).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=900) as r:
+            return ((json.load(r).get("message") or {}).get("content") or "").strip()
+    except Exception:
+        log("Description d'image (" + Path(path).name + ") : " + traceback.format_exc().splitlines()[-1])
+        return ""
 
 
 def ollama_stop():
