@@ -8,7 +8,7 @@
    - les points et la série de jours sont mis en commun.
    Réglages > « Compte en ligne ». Rien ne part tant qu'on n'est pas connecté. */
 
-const CLOUD_DEFAULT = { url: "", key: "" };   // adresse et clé publique du projet Supabase (remplies une fois le projet créé)
+const CLOUD_DEFAULT = { url: "https://dmhvzdmqruxqmrjqbrnw.supabase.co", key: "sb_publishable_ky2S4M4hh_F1NR-7MNsOsw_TbTzeell" };   // adresse et clé publique du projet Supabase (remplies une fois le projet créé)
 const CL = CloudCore({ get: () => ls.get("cmn-cloud"), set: v => ls.set("cmn-cloud", v) });
 if (!CL.st.url && CLOUD_DEFAULT.url) { CL.st.url = CLOUD_DEFAULT.url; CL.st.key = CLOUD_DEFAULT.key; CL.save(); }
 const CLS = { busy: false, last: 0, err: "", files: {}, msg: "" };

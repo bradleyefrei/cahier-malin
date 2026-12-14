@@ -1,5 +1,5 @@
 -- Cahier Malin : base de données Supabase (téléphone <-> ordinateur d'une même personne).
--- À coller une seule fois dans Supabase > SQL Editor > New query, puis « Run ».
+-- À coller dans Supabase > SQL Editor > New query, puis « Run ». On peut le relancer sans risque après chaque mise à jour.
 -- Règle d'or : chaque compte ne voit et ne modifie QUE ses propres données (Row Level Security).
 
 -- ---------- profil : niveau, filière, réglages ----------
@@ -21,6 +21,8 @@ create table if not exists public.courses (
   synced_at  timestamptz not null default now(),   -- heure du serveur : les appareils demandent « ce qui a changé depuis »
   primary key (user_id, id)
 );
+-- (base créée avec une ancienne version de ce fichier : la colonne est ajoutée)
+alter table public.courses add column if not exists synced_at timestamptz not null default now();
 create index if not exists courses_synced on public.courses (user_id, synced_at);
 
 -- l'heure du serveur est posée à chaque envoi (une horloge de téléphone mal réglée ne fait rien rater),
@@ -62,6 +64,12 @@ create policy "mes cours" on public.courses for all
 drop policy if exists "mes enregistrements" on public.recordings;
 create policy "mes enregistrements" on public.recordings for all
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- droits : seules les personnes connectées passent (puis la règle ci-dessus les limite à leurs données),
+-- les visiteurs non connectés n'ont accès à rien
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.profiles, public.courses, public.recordings to authenticated;
+revoke all on public.profiles, public.courses, public.recordings from anon;
 
 -- ---------- stockage des audios (privé) : dossier = identifiant du compte ----------
 insert into storage.buckets (id, name, public, file_size_limit)

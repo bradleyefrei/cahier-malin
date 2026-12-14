@@ -1,7 +1,7 @@
 /* Cahier Malin : l'appli marche sans réseau (en cours, dans le métro…).
    Réseau d'abord (les mises à jour arrivent toutes seules), sinon la dernière version gardée sur le téléphone.
    Les appels au compte en ligne (Supabase) ne passent jamais par ce cache. */
-const CACHE = "cahier-malin-v2";
+const CACHE = "cahier-malin-v3";
 const FILES = ["./", "index.html", "cloud-core.js", "config.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {
