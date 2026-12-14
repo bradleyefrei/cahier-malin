@@ -303,19 +303,21 @@ function viewGuide(i) {
 /* Choisir son mot de passe (première connexion depuis l'invitation, ou mot de passe oublié) */
 function viewPassword(type) {
   $("#nav").hidden = true;
-  const first = type === "invite" || type === "signup";
+  const first = type === "invite" || type === "signup", change = type === "change";
   $("#app").innerHTML = `<h1>${first ? "👋 Bienvenue !" : "🔑 Nouveau mot de passe"}</h1><div class="card">
     <p>${first ? "Ton compte Cahier Malin est prêt. Choisis ton mot de passe : il te servira sur ton téléphone et sur ton ordinateur." : "Choisis ton nouveau mot de passe."}</p>
     <p class="small muted">Compte : <b>${esc(CL.st.email)}</b></p>
     <label for="p1">Mot de passe (8 caractères au moins)</label><input id="p1" type="password" autocomplete="new-password">
     <label for="p2">Le même, encore une fois</label><input id="p2" type="password" autocomplete="new-password">
-    <button class="main" id="pGo" style="width:100%">Enregistrer mon mot de passe</button></div>`;
+    <button class="main" id="pGo" style="width:100%">Enregistrer mon mot de passe</button></div>
+    ${change ? `<button class="btn ghost" id="pNo">← Annuler</button>` : ""}`;
+  if (change) { $("#nav").hidden = false; $("#pNo").onclick = () => route(); }
   $("#pGo").onclick = async () => {
     const a = $("#p1").value, b = $("#p2").value;
     if (a.length < 8) return toast("Il faut au moins 8 caractères.", "err");
     if (a !== b) return toast("Les deux mots de passe ne sont pas pareils.", "err");
     const btn = $("#pGo"); btn.disabled = true;
-    try { await CL.setPassword(a); toast("Mot de passe enregistré ✓", "ok"); location.hash = "#home"; route(); sync(); }
+    try { await CL.setPassword(a); toast("Mot de passe enregistré ✓", "ok"); location.hash = change ? "#me" : "#home"; route(); sync(); }
     catch (e) { toast(/weak|short|characters/i.test(e.message) ? "Mot de passe trop simple : ajoute des chiffres ou des majuscules." : e.message, "err"); btn.disabled = false; }
   };
 }
@@ -392,7 +394,7 @@ function viewRevise() {
 function viewMe() {
   const p = S.profile;
   $("#app").innerHTML = `<h1>👤 Moi</h1><div class="card"><p><b>${esc(CL.st.email)}</b></p><p class="small muted">${p.level ? "Niveau : " + esc(p.level) + " · " : ""}${S.lastSync ? "Synchronisé à " + new Date(S.lastSync).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "Pas encore synchronisé"}</p>
-  <div class="row"><button id="sy">Synchroniser</button><button class="btn ghost" id="out">Se déconnecter</button></div></div>
+  <div class="row"><button id="sy">Synchroniser</button><button id="pw">🔑 Changer mon mot de passe</button><button class="btn ghost" id="out">Se déconnecter</button></div></div>
   <div class="card small"><b>Bon à savoir</b><p class="muted">📱 Sur iPhone, l'enregistrement s'arrête si l'écran se verrouille : laisse l'appli ouverte. L'audio est gardé sur le téléphone tant qu'il n'est pas parti sur ton compte.</p>
   <p class="muted">💻 C'est ton ordinateur (Cahier Malin ouvert) qui écrit le cours, puis l'audio est effacé du compte.</p>
   <p class="muted">🔒 Ton espace est privé : seuls tes appareils voient tes cours.</p>
@@ -400,6 +402,7 @@ function viewMe() {
   <p class="small muted" style="text-align:center">Cahier Malin · version bêta · un souci ? Dis-le à la personne qui t'a invité·e.</p>`;
   $("#sy").onclick = () => sync(true);
   $("#guide").onclick = () => viewGuide(0);
+  $("#pw").onclick = () => viewPassword("change");
   $("#out").onclick = () => { if (!confirm("Se déconnecter ? Les cours restent sur ton compte.")) return; CL.logout(); route(); };
 }
 

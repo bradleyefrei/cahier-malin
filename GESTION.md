@@ -17,7 +17,19 @@ Pour l'instant (bêta), il y a **un compte par personne** et **un espace privé 
 
 ## 2. Inviter quelqu'un
 
-**Authentication > Users > Invite user**, puis son e-mail. La personne reçoit un lien, choisit son mot de passe, et c'est prêt.
+Dans Supabase : **Authentication > Users > Add user**. Deux façons :
+
+**A. Invitation par e-mail (conseillé)** : *Send invitation*, puis son e-mail.
+1. La personne reçoit un e-mail et touche le lien sur son téléphone (Safari sur iPhone).
+2. L'appli s'ouvre sur « Bienvenue ! Choisis ton mot de passe ». Elle le choisit, et c'est prêt.
+3. Tu ne connais jamais son mot de passe.
+4. Le lien ne sert qu'une fois et expire au bout de 24 h. S'il ne marche plus, elle tape son e-mail dans l'appli et touche « Mot de passe oublié ? ».
+
+**B. Compte créé avec un mot de passe** : *Create new user*, puis son e-mail et un mot de passe provisoire, avec **Auto Confirm User** coché.
+1. Donne-lui ce mot de passe de vive voix ou par message, pas dans le même message que l'e-mail.
+2. Elle se connecte, puis va dans **Moi > 🔑 Changer mon mot de passe** pour en choisir un à elle.
+
+> Supabase gratuit n'envoie que quelques e-mails par heure. Si un e-mail n'arrive pas, attends un peu et regarde dans les spams.
 
 Envoie-lui ensuite :
 
