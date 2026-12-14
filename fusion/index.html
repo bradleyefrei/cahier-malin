@@ -1074,7 +1074,11 @@ NOTES (partie ${i+1}/${n}) :
 ${part}
 """`;
 }
-const kitSrc=c=>c.notes?'COURS (JSON) :\n'+JSON.stringify(c.notes):'COURS :\n"""\n'+(c.fromNotion&&c.raw?c.raw:plainOf(c.html)).slice(0,60000)+'\n"""';
+/* documents posés dans le dossier du cours (PDF, Word, PowerPoint…) : ils complètent le cours pour les révisions */
+const docsSrc=c=>{const ds=Object.entries(c.docs||{}).filter(([,d])=>d&&d.text);if(!ds.length)return'';
+  const per=Math.max(4000,Math.floor(40000/ds.length));
+  return '\n\nDOCUMENTS AJOUTÉS AU COURS (ils le complètent : intègre leur contenu dans les fiches, les flashcards et le quiz) :\n'+ds.map(([n,d])=>'--- '+n+' ---\n"""\n'+d.text.slice(0,per)+'\n"""').join('\n')};
+const kitSrc=c=>(c.notes?'COURS (JSON) :\n'+JSON.stringify(c.notes):'COURS :\n"""\n'+(c.fromNotion&&c.raw?c.raw:plainOf(c.html)).slice(0,60000)+'\n"""')+docsSrc(c);
 /* Le quiz de l'IA locale arrive parfois abîmé : réponses réduites à « A, B, C, D » (leur texte est collé dans la question,
    ou perdu). On répare ce qui peut l'être, on écarte le reste, et le cours est marqué pour refaire son quiz. */
 const QLET=/^\s*[\(\[]?[A-Da-d][\)\].:]?\s*$/;
@@ -1211,7 +1215,7 @@ async function generateKit(c,silent){
     const k=await aiJson(kitPrompt(c),'Préparation des révisions',['Création des fiches de synthèse…','Fabrication des flashcards…','Écriture du quiz et de ses pièges…','Recherche de moyens mnémotechniques…','Dessin de la carte mentale…'],silent);
     if(!k||typeof k!=='object'||!arr(k.flashcards).length)throw{code:'bad_shape'};
     if(c.fromNotion&&c.kit&&arr(c.kit.flashcards).length&&!arr(k.flashcards).length)k.flashcards=c.kit.flashcards;
-    fixQuiz(k);c.kit=k;c.cards={};if(FC&&FC.id===c.id)FC=null;if(QZ&&QZ.id===c.id)QZ=null;await saveCourse(c);
+    fixQuiz(k);c.kit=k;c.cards={};delete c.kitRedo;if(FC&&FC.id===c.id)FC=null;if(QZ&&QZ.id===c.id)QZ=null;await saveCourse(c);
     if(silent)return true;
     toast(c.examDate?'Fiches, quiz et planning prêts. Rendez-vous ce soir à 21:00.':'Fiches et quiz prêts.','ok');
     S.current=c.id;S.tab='fiches';if(location.hash!=='#cours-'+c.id)location.hash='cours-'+c.id;else renderCourse();
@@ -1450,6 +1454,8 @@ function renderCourse(){
 function courseView(c){
   let h=`<div class="paper read"><div class="viewer">${sanitize(c.html,true)||'<p class="muted">Ce cours est vide. Clique sur « Modifier » pour l\'écrire.</p>'}</div></div>`;
   h+=`<div class="panel"><h3>Une question sur ce cours ?</h3><form class="ask" id="askF"><input id="askQ" placeholder="ex. Je ne comprends pas la différence entre…" autocomplete="off" aria-label="Ta question"><button class="btn main">Demander</button></form><div class="answer" id="askA" role="status"></div></div>`;
+  const docs=Object.entries(c.docs||{}).filter(([,d])=>!d.inCourse);
+  if(docs.length)h+=`<div class="panel"><h3>📎 Documents ajoutés au cours</h3><p class="small muted" style="margin:0 0 10px">Posés dans le dossier du cours sur l'ordinateur. L'IA s'en sert pour les fiches, les flashcards et le quiz${c.kitRedo?' (révisions en cours de mise à jour)':''}. Pour en ajouter un, mets-le dans le dossier : il est pris en compte dans la minute.</p>${docs.map(([n,d])=>d.error?`<p class="small">⚠️ <b>${escH(n)}</b> : ${escH(d.error)}</p>`:`<details><summary><b>${escH(n)}</b> <span class="small muted">· ajouté le ${escH(niceDate(d.at))}</span></summary><div class="viewer">${sanitize(d.html||'',true)}</div></details>`).join('')}</div>`;
   if(c.raw)h+=`<details class="panel"><summary>Texte d'origine (avant la rédaction par l'IA)</summary><div class="answer small" id="rawTxt"></div></details>`;
   h+=`<div class="panel"><h3>Fichiers du cours</h3><p class="small muted" style="margin:0 0 10px">${D.full?'Rangés automatiquement dans <b>'+escH(folderLabel(c))+'</b> : cours.md, fiches et quiz.md, texte d\'origine et audio.':'Le cours en Markdown, pour le garder ou l\'ouvrir dans un autre logiciel.'}</p><div class="row">${D.full?'<button class="btn" data-folder>📂 Ouvrir le dossier</button>':''}<button class="btn" data-md="cours">⬇ cours.md</button>${c.kit?'<button class="btn" data-md="kit">⬇ fiches et quiz.md</button>':''}</div></div>`;
   h+=`<div class="row">${canSpeak&&c.notes?'<button class="btn" data-speak="resume">🔊 Écouter le résumé</button>':''}<button class="btn danger" data-del>Supprimer ce cours</button></div>`;
@@ -1870,7 +1876,7 @@ async function importOldApp(){
 
 /* ---------- rédaction automatique chaque soir (Cahier Malin) ---------- */
 let autoBusy=false,autoRetry=0;
-const pendingC=()=>S.courses.filter(c=>c.kind==='course'&&(c.status!=='ready'||!c.kit||c.kit.qRedo)&&(plainOf(c.html).trim().length>=40||c.notes)&&!(c===editing&&viewOf()==='ecrire')&&!(R.course===c&&(R.on||R.finishing)));
+const pendingC=()=>S.courses.filter(c=>c.kind==='course'&&(c.status!=='ready'||!c.kit||c.kitRedo||c.kit.qRedo)&&(plainOf(c.html).trim().length>=40||c.notes)&&!(c===editing&&viewOf()==='ecrire')&&!(R.course===c&&(R.on||R.finishing)));
 function setAuto(t){const ch=$('#autoChip');ch.hidden=!t;ch.textContent=t?'⚙ '+t:''}
 function autoLine(){
   const st=settings(),n=pendingC().length;
@@ -1895,7 +1901,7 @@ async function autoRun(force){
     if(R.on&&R.course===c)continue;
     setAuto('Rédaction auto : '+(c.title||'cours sans titre')+'…');
     if(c.status!=='ready'){if(await generateNotes(c,true))ok++;else{fail++;continue}}
-    if(!c.kit){setAuto('Révisions auto : '+(c.title||'cours')+'…');if(await generateKit(c,true))ok++;else fail++}
+    if(!c.kit||c.kitRedo){setAuto((c.kitRedo?'Révisions avec les documents : ':'Révisions auto : ')+(c.title||'cours')+'…');if(await generateKit(c,true))ok++;else fail++}
     else if(c.kit.qRedo){setAuto('Nouveau quiz : '+(c.title||'cours')+'…');if(await regenQuiz(c,true))ok++;else fail++}
   }
   autoBusy=false;setAuto('');

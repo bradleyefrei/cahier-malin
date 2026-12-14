@@ -228,10 +228,18 @@ class Api:
             log("Lecture de Mes cours : " + traceback.format_exc())
             return {"found": [], "merged": []}
 
+    def course_docs(self, root, items):
+        """Documents (PDF, Word, PowerPoint, texte) posés dans le dossier d'un cours, nouveaux ou modifiés."""
+        try:
+            return importeur.scan_docs(root, items)
+        except Exception:
+            log("Documents des cours : " + traceback.format_exc())
+            return {}
+
     # ----- importer des cours (OneNote, Word, PDF, texte) -----
     def import_pick(self):
         r = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
-                                            file_types=("Cours (*.docx;*.pdf;*.txt;*.md)", "Tous les fichiers (*.*)"))
+                                            file_types=("Cours (*.docx;*.pdf;*.pptx;*.txt;*.md)", "Tous les fichiers (*.*)"))
         if not r:
             return None
         paths = [r] if isinstance(r, str) else list(r)

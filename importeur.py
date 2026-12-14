@@ -249,6 +249,28 @@ def read_pdf(path):
     return out
 
 
+def read_pptx(path):
+    """Un PowerPoint : le texte de chaque diapo (titre puis puces)."""
+    A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    parts, texts = [], []
+    with zipfile.ZipFile(path) as z:
+        slides = [n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)]
+        for i, n in enumerate(sorted(slides, key=lambda n: int(re.findall(r"\d+", n)[-1])), 1):
+            paras = []
+            for para in ET.fromstring(z.read(n)).iter(A + "p"):
+                t = "".join(r.text or "" for r in para.iter(A + "t")).strip()
+                if t:
+                    paras.append(t)
+            if not paras:
+                continue
+            parts.append(f"<h3>Diapo {i} : {esc(paras[0])}</h3>"
+                         + ("<ul>" + "".join(f"<li>{esc(x)}</li>" for x in paras[1:]) + "</ul>" if paras[1:] else ""))
+            texts.append("\n".join(paras))
+    text = "\n\n".join(texts)
+    when = datetime.fromtimestamp(Path(path).stat().st_mtime).date().isoformat()
+    return [course(Path(path).stem, "".join(parts), text, when, Path(path).name)] if len(text.strip()) >= 20 else []
+
+
 def read_text(path):
     raw = Path(path).read_bytes()
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
@@ -287,8 +309,10 @@ def read_files(paths):
                 found += read_pdf(p)
             elif ext in (".txt", ".md"):
                 found += read_text(p)
+            elif ext == ".pptx":
+                found += read_pptx(p)
             else:
-                errors.append(f"{Path(p).name} : format non pris en charge (utilise .docx, .pdf, .txt ou .md)")
+                errors.append(f"{Path(p).name} : format non pris en charge (utilise .docx, .pdf, .pptx, .txt ou .md)")
         except Exception as e:  # fichier abîmé, protégé par mot de passe…
             errors.append(f"{Path(p).name} : lecture impossible ({e})")
     secrets = [c for c in found if c.get("secret")]
@@ -432,6 +456,53 @@ def _key(rel):
     return unicodedata.normalize("NFC", str(rel)).replace("\\", "/").strip("/").casefold()
 
 
+# ---------------- documents posés dans le dossier d'un cours ----------------
+OWN_FILES = {"cours.md", "fiches et quiz.md", "texte d'origine.txt", "transcription.txt", "desktop.ini", "thumbs.db"}
+DOC_EXT = {".pdf", ".docx", ".pptx", ".txt", ".md"}
+MEDIA_EXT = {".ogg", ".opus", ".wav", ".mp3", ".m4a", ".webm", ".flac", ".aac", ".mp4", ".mkv", ".avi", ".mov", ".lnk",
+             ".tmp", ".crdownload", ".part"}
+
+
+def _doc_files(d):
+    """Fichiers du dossier d'un cours qui ne sont pas ceux écrits par l'appli (cours.md, audio…)."""
+    for f in sorted(d.iterdir()):
+        n = f.name.lower()
+        if (not f.is_file() or n in OWN_FILES or n.startswith(("~$", ".")) or n.startswith("enregistrement")
+                or f.suffix.lower() in MEDIA_EXT):
+            continue
+        st = f.stat()
+        yield f, f"{st.st_size}-{int(st.st_mtime)}"
+
+
+def read_doc(f):
+    """Un document en un seul morceau : {html, text} ou {error}."""
+    if f.suffix.lower() not in DOC_EXT:
+        return {"error": "format non lu par l'appli (elle lit les PDF, Word, PowerPoint et fichiers texte)"}
+    found, errors = read_files([str(f)])
+    text = "\n\n".join(c["text"] for c in found).strip()
+    if len(text) < 40:
+        why = errors[0].split(" : ", 1)[-1] if errors else "aucun texte lisible (document scanné ou image ?)"
+        return {"error": why}
+    return {"html": "".join(c["html"] for c in found)[:MAX_CHARS], "text": text[:MAX_CHARS]}
+
+
+def scan_docs(root, items):
+    """Pour chaque cours {id, folder, seen:{nom: signature}} : documents nouveaux ou modifiés, et noms encore présents."""
+    out = {}
+    for it in items or []:
+        d = Path(root) / (it.get("folder") or "")
+        if not it.get("folder") or not d.is_dir():
+            continue
+        seen, new, present = it.get("seen") or {}, [], []
+        for f, sig in _doc_files(d):
+            present.append(f.name)
+            if seen.get(f.name) == sig:
+                continue
+            new.append({"name": f.name, "sig": sig, **read_doc(f)})
+        out[it["id"]] = {"new": new, "present": present}
+    return out
+
+
 def scan_folders(root, known, skip=()):
     """Dossiers de cours sur le disque que l'appli ne connaît pas encore (known = dossiers déjà dans l'appli,
     skip = dossiers de cours déjà fusionnés avec un autre : renvoyés à part, pour la corbeille)."""
@@ -450,7 +521,23 @@ def scan_folders(root, known, skip=()):
                 merged.append(rel); continue
             md = _read(d / "cours.md")
             raw = _read(d / "texte d'origine.txt") or _read(d / "transcription.txt")
+            docs = {}
             if len((md or raw).strip()) < 40:
+                # dossier créé à la main avec seulement des documents : ils deviennent le cours
+                parts = []
+                for f, sig in _doc_files(d):
+                    r = read_doc(f)
+                    if r.get("text"):
+                        parts.append(r); docs[f.name] = sig
+                if not parts:
+                    continue
+                raw = "\n\n".join(r["text"] for r in parts)[:MAX_CHARS]
+                md = ""
+                found.append({"folder": rel, "subject": sub.name, "date": "", "title": "", "html": "".join(r["html"] for r in parts)[:MAX_CHARS],
+                              "raw": raw, "kit": None, "docs": docs})
+                m = re.match(r"^(\d{4}-\d{2}-\d{2})\s*-\s*(.*?)(?:\s*\([0-9a-z]{4}\))?$", d.name)
+                found[-1].update(date=m.group(1) if m else datetime.fromtimestamp(d.stat().st_mtime).date().isoformat(),
+                                 title=(m.group(2) if m else d.name).strip(" •"))
                 continue
             m = re.match(r"^(\d{4}-\d{2}-\d{2})\s*-\s*(.*?)(?:\s*\([0-9a-z]{4}\))?$", d.name)
             date, title = (m.group(1), m.group(2)) if m else ("", d.name)

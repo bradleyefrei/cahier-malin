@@ -4,6 +4,8 @@
      avec ses fiches et son quiz s'ils sont déjà écrits dans « fiches et quiz.md ».
    - Pas de doublon : si le même cours est déjà dans l'appli (même titre dans la même matière, ou au moins
      85 % du même texte), le dossier en trop part dans Mes cours\_Corbeille (ses fiches sont reprises si besoin).
+   - Les documents (PDF, Word, PowerPoint, texte) posés dans le dossier d'un cours y sont ajoutés, et les fiches
+     et le quiz sont refaits avec (vérifié chaque minute).
    - Les quiz abîmés (réponses réduites à des lettres) sont réparés ou refaits.
    - Ensuite, les cours qui n'ont pas encore leurs fiches sont préparés tout de suite par l'IA. */
 
@@ -39,7 +41,8 @@ async function syncFolders() {
   for (const f of res.found || []) {
     if (inUse(f.folder)) continue;
     const subject = subjOf(f.subject), text = plainOf(f.html || "") || f.raw || "";
-    const twin = courses().find(c =>
+    // dossier créé à la main avec des documents : jamais mis à la corbeille, même s'il ressemble à un cours
+    const twin = f.docs ? null : courses().find(c =>
       (ddNorm(c.title) && ddNorm(c.title) === ddNorm(f.title) && ddNorm(c.subject) === ddNorm(subject)) ||
       ddContain(ddText(c), text) >= 0.85);
     if (twin) {
@@ -54,6 +57,7 @@ async function syncFolders() {
       folder: f.folder, imported: { from: "Mes cours/" + f.folder, at: today() },
     };
     if (f.kit) { c.kit = f.kit; c.cards = {}; }
+    if (f.docs) { c.docs = {}; for (const [n, sig] of Object.entries(f.docs)) c.docs[n] = { sig, inCourse: true, at: today() }; }
     S.courses.push(c);
     saveCourse(c);
     added++;
@@ -67,9 +71,63 @@ async function syncFolders() {
   for (const c of courses()) {
     if (c.kit && typeof c.kit === "object" && c.kit.qv !== 2) { try { fixQuiz(c.kit); saveCourse(c, true); } catch (e) {} }
   }
+  await syncDocs();
   // fiches tout de suite pour les cours qui n'en ont pas encore
   setTimeout(() => { try { if (pendingC().length) autoRun(true); } catch (e) {} }, 4000);
 }
+
+/* Documents (PDF, Word, PowerPoint, texte) posés dans le dossier d'un cours : ajoutés au cours,
+   puis fiches, flashcards et quiz refaits par l'IA pour les prendre en compte. Vérifié à l'ouverture puis chaque minute. */
+let docsBusy = false;
+async function syncDocs() {
+  if (docsBusy || !dirSynced || !dev.root || !(window.pywebview && window.pywebview.api)) return 0;
+  docsBusy = true;
+  try {
+    const list = S.courses.filter(c => c && c.kind === "course" && c.folder).map(c => ({
+      id: c.id, folder: c.folder,
+      seen: Object.fromEntries(Object.entries(c.docs || {}).map(([n, d]) => [n, d.sig])),
+    }));
+    if (!list.length) return 0;
+    const res = (await window.pywebview.api.course_docs(dev.root, list)) || {};
+    let added = 0, bad = [];
+    const touched = [];
+    for (const [id, r] of Object.entries(res)) {
+      const c = S.courses.find(x => x.id === id);
+      if (!c || !r) continue;
+      const docs = c.docs || {};
+      let changed = false, dirty = (r.new || []).length > 0;
+      for (const d of r.new || []) {
+        const was = docs[d.name];
+        docs[d.name] = d.error ? { sig: d.sig, error: d.error, at: today() }
+                               : { sig: d.sig, html: d.html || "", text: d.text || "", at: today() };
+        if (d.error) { if (!was || was.error !== d.error) bad.push(d.name); }
+        else { changed = true; added++; }
+      }
+      // document retiré du dossier : il ne compte plus pour les révisions
+      const here = new Set(r.present || []);
+      for (const n of Object.keys(docs)) {
+        if (!here.has(n)) { if (docs[n].text) changed = true; delete docs[n]; dirty = true; }
+      }
+      if (!dirty) continue;
+      c.docs = docs;
+      if (changed && c.kit) c.kitRedo = true;   // sans fiches : elles seront préparées avec les documents
+      saveCourse(c);
+      if (changed) touched.push(c);
+    }
+    if (added) {
+      toast(`📎 ${added} document${added > 1 ? "s" : ""} ajouté${added > 1 ? "s" : ""} à ` +
+        (touched.length === 1 ? `« ${touched[0].title || "ton cours"} »` : `${touched.length} cours`) +
+        " : fiches et quiz vont être refaits avec.", "ok");
+      setTimeout(() => { try { autoRun(true); } catch (e) {} }, 1500);
+    }
+    if (bad.length) toast("Document non lu : " + bad.join(", ") + ". L'appli lit les PDF, Word, PowerPoint et fichiers texte.", "err");
+    if (added || bad.length) { try { rerender(); } catch (e) {} }
+    return added;
+  } catch (e) { console.warn("documents des cours", e); return 0; }
+  finally { docsBusy = false; }
+}
+setInterval(() => { syncDocs(); }, 60000);
+window.cmSyncDocs = syncDocs;
 
 const dirWait = setInterval(() => {
   if (dirSynced) { clearInterval(dirWait); return; }
@@ -78,3 +136,12 @@ const dirWait = setInterval(() => {
 window.cmSyncFolders = () => { dirSynced = false; return syncFolders(); };
 /* diagnostic (lecture seule) : [nombre de cours, dont avec fiches] */
 window.cmCourseCount = () => { const cs = S.courses.filter(c => c && c.kind === "course"); return [cs.length, cs.filter(c => c.kit).length, dirSynced]; };
+/* diagnostic (lecture seule) : documents d'un cours, révisions à refaire, et si la consigne de l'IA contient un mot */
+window.cmCourseInfo = (part, word) => {
+  const c = S.courses.find(x => x && x.kind === "course" && x.folder && x.folder.includes(part));
+  if (!c) return null;
+  return { id: c.id, title: c.title, subject: c.subject, date: c.createdAt, htmlLen: (c.html || "").length,
+    docs: Object.fromEntries(Object.entries(c.docs || {}).map(([n, d]) => [n, d.error || (d.inCourse ? "dans le cours" : "texte " + (d.text || "").length)])),
+    kitRedo: !!c.kitRedo, pending: pendingC().includes(c), promptHas: word ? kitPrompt(c).includes(word) : null };
+};
+window.cmShowCourse = id => { location.hash = "cours-" + id; };
