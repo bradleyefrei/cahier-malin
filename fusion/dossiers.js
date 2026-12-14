@@ -70,6 +70,8 @@ async function syncFolders() {
   // quiz abîmés (réponses réduites à « A, B, C, D ») : réparés, sinon marqués pour être refaits par l'IA
   for (const c of courses()) {
     if (c.kit && typeof c.kit === "object" && c.kit.qv !== 2) { try { fixQuiz(c.kit); saveCourse(c, true); } catch (e) {} }
+    // documents déjà ajoutés avant cette version : un cours mal enregistré est réécrit avec leur texte
+    try { if (checkNotesRedo(c)) saveCourse(c, true); } catch (e) {}
   }
   await syncDocs();
   // fiches tout de suite pour les cours qui n'en ont pas encore
@@ -111,6 +113,7 @@ async function syncDocs() {
       if (!dirty) continue;
       c.docs = docs;
       if (changed && c.kit) c.kitRedo = true;   // sans fiches : elles seront préparées avec les documents
+      if (changed) checkNotesRedo(c);           // enregistrement raté + texte complet posé : le cours est réécrit avec
       saveCourse(c);
       if (changed) touched.push(c);
     }
@@ -142,7 +145,7 @@ window.cmCourseInfo = (part, word) => {
   if (!c) return null;
   return { id: c.id, title: c.title, subject: c.subject, date: c.createdAt, htmlLen: (c.html || "").length,
     docs: Object.fromEntries(Object.entries(c.docs || {}).map(([n, d]) => [n, d.error || (d.inCourse ? "dans le cours" : "texte " + (d.text || "").length)])),
-    kitRedo: !!c.kitRedo, pending: pendingC().includes(c), promptHas: word ? kitPrompt(c).includes(word) : null,
+    kitRedo: !!c.kitRedo, notesRedo: !!c.notesRedo, pending: pendingC().includes(c), promptHas: word ? kitPrompt(c).includes(word) : null,
     recLang: recLang(c), recHint: recHint(c), webTerms: webTerms(c) };
 };
 window.cmShowCourse = id => { location.hash = "cours-" + id; };

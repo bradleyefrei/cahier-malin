@@ -34,6 +34,45 @@ HALLUCINATIONS = re.compile(
 )
 
 
+HINT_ECHO = re.compile(r"^\s*cours d(?:e |')[^.]{0,80}?bts sio\b[^.]{0,120}[.:]?\s*(?:vocabulaire\s*[.:]?)?\s*", re.IGNORECASE)
+VOICE = 0.1 # niveau visé pour la voix (environ -20 dB), celui d'un micro posé près de la bouche
+MAX_GAIN = 31.6  # +30 dB au plus : un micro au fond de la salle capte la prof environ 20 à 30 dB plus bas
+
+
+def voice_gain(audio, prev=0.0):
+    """Gain qui ramène la voix au niveau visé. On mesure la voix sur les passages les plus forts (90e centile),
+    pas sur les silences ; un morceau sans parole juste après un morceau parlé n'est pas poussé au maximum."""
+    import numpy as np
+    w = SR // 2
+    n = len(audio) // w
+    if n < 1:
+        return 1.0, prev
+    r = np.sqrt((audio[: n * w].astype(np.float32).reshape(n, w) ** 2).mean(axis=1))
+    lvl = max(float(np.percentile(r, 90)), prev * 0.5)
+    return float(np.clip(VOICE / (lvl + 1e-9), 1.0, MAX_GAIN)), lvl
+
+
+def boost(audio, gain):
+    """Amplifie sans saturer : au-delà du niveau normal, les pics sont arrondis au lieu d'être écrêtés."""
+    import numpy as np
+    if gain <= 1.05:
+        return audio
+    return np.tanh(audio * gain).astype(np.float32)
+
+
+def _norm(t):
+    return re.sub(r"\W+", " ", t.lower()).strip()
+
+
+def looping(t):
+    """Whisper qui tourne en boucle sur du bruit (« de l'esprit de l'esprit de l'esprit… »)."""
+    from collections import Counter
+    w = re.findall(r"\w+", t.lower())
+    if len(w) < 9:
+        return False
+    return Counter(" ".join(w[i:i + 3]) for i in range(len(w) - 2)).most_common(1)[0][1] >= 4
+
+
 def emit(**o):
     with OUT:
         try:
@@ -108,6 +147,7 @@ class Transcriber:
         self.tail = ""
         self.hint = ""  # matière, titre et vocabulaire du cours : aide Whisper à bien écrire les termes
         self.level = 0.0
+        self.gain, self.voice = 1.0, 0.0  # amplification de la voix (micro loin de la prof)
         self.state = "idle"
         self.stream = None
         self.wav = None
@@ -153,7 +193,8 @@ class Transcriber:
                     self.wav.writeframes((np.clip(block, -1, 1) * 32767).astype(np.int16).tobytes())
                 except Exception:
                     pass
-        self.level = float(min(1.0, np.sqrt(np.mean(block ** 2)) * 12))
+        # la jauge montre le son tel que Whisper l'entend, après amplification
+        self.level = float(min(1.0, np.sqrt(np.mean(block ** 2)) * 12 * self.gain))
         if self.buf_len >= SR * 20:
             self.wake.set()
 
@@ -276,19 +317,29 @@ class Transcriber:
 
     def _transcribe(self, audio):
         try:
+            self.gain, self.voice = voice_gain(audio, self.voice)
+            audio = boost(audio, self.gain)
             segments, _ = self.model.transcribe(
                 audio, beam_size=1, vad_filter=True,
-                vad_parameters={"min_silence_duration_ms": 500},
+                # seuil de détection de la voix abaissé (0,5 par défaut) : une voix lointaine reste moins nette que le bruit de la salle
+                vad_parameters={"min_silence_duration_ms": 500, "threshold": 0.35},
                 condition_on_previous_text=False,
                 language=None if self.lang == "auto" else self.lang,
                 multilingual=self.lang == "auto",
                 initial_prompt=((self.hint + " " + self.tail[-200:]).strip()[-450:]) or None,
             )
             parts = []
+            hint = _norm(self.hint)
             for s in segments:
                 t = s.text.strip()
-                if not t or s.no_speech_prob > 0.7 or HALLUCINATIONS.search(t):
+                if not t or s.no_speech_prob > 0.7 or HALLUCINATIONS.search(t) or looping(t):
                     continue
+                # sur un passage presque muet, Whisper recopie parfois la consigne (« Cours de … en BTS SIO. Vocabulaire »)
+                if hint:
+                    t = HINT_ECHO.sub("", t).strip()
+                    words = set(_norm(t).split())
+                    if not t or (words and words <= set(hint.split()) and ({"bts", "sio", "vocabulaire"} & words)):
+                        continue
                 parts.append(t)
             text = " ".join(parts).strip()
             if text:
@@ -363,6 +414,15 @@ def finalize(folder):
             except Exception:
                 log("Prise audio illisible : " + p.name)
         audio = np.concatenate(chunks) if chunks else np.zeros(0, np.int16)
+        # micro loin de la prof : le fichier rangé est remonté au même niveau que ce qu'a entendu Whisper,
+        # pour qu'on l'entende bien à la réécoute (et qu'une nouvelle transcription parte d'un son propre)
+        g, _ = voice_gain(audio[:: 4].astype(np.float32) / 32768)
+        if g > 1.05:
+            audio = audio.copy()
+            for i in range(0, len(audio), SR * 60):
+                b = audio[i:i + SR * 60].astype(np.float32) / 32768
+                audio[i:i + SR * 60] = (boost(b, g) * 32767).astype(np.int16)
+            log(f"Audio amplifié de {20 * np.log10(g):.0f} dB")
         out = _free(dest, "enregistrement", ".ogg")
         if not _write_opus(audio, out):
             out = _free(dest, "enregistrement", ".wav")
