@@ -138,6 +138,12 @@ async function trashCheck() {
   if (!dev.root || !(window.pywebview && window.pywebview.api && window.pywebview.api.empty_trash_if_due)) return;
   try {
     const r = await window.pywebview.api.empty_trash_if_due(dev.root);
+    const got = (r && r.rescued) || [];
+    if (got.length) {
+      toast(`♻️ ${got.length} fichier${got.length > 1 ? "s" : ""} encore utile${got.length > 1 ? "s" : ""} sorti${got.length > 1 ? "s" : ""} de la corbeille et remis dans ${got.length > 1 ? "leurs cours" : "son cours"} : ` +
+        got.map(x => x.split("/").pop()).slice(0, 4).join(", ") + (got.length > 4 ? "…" : "") + ".", "ok");
+      setTimeout(() => { try { syncDocs(); } catch (e) {} }, 2000);   // documents récupérés : pris en compte pour les révisions
+    }
     if (r && r.n) toast(`🗑 Corbeille du mois vidée : ${r.n} élément${r.n > 1 ? "s" : ""} supprimé${r.n > 1 ? "s" : ""} (${r.mb} Mo libérés).`, "ok");
   } catch (e) { console.warn("corbeille", e); }
 }

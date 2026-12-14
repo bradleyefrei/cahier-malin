@@ -274,19 +274,23 @@ class Api:
         on attend le prochain 30."""
         try:
             from datetime import date
+            # d'abord (à chaque vérification, toutes les heures) : ce qui sert encore retourne dans son cours
+            rescued = rescue_trash(root)
+            res = {"n": 0, "mb": 0, "rescued": rescued}
             due, last = trash_due(date.today()), None
             state = DATA / "corbeille.json"
             try:
                 last = json.loads(state.read_text(encoding="utf-8")).get("last")
             except (OSError, ValueError):
                 state.write_text(json.dumps({"last": due}), encoding="utf-8")
-                return None
+                return res
             if last and last >= due:
-                return None
+                return res
             n, size = empty_trash(Path(root) / "_Corbeille")
             state.write_text(json.dumps({"last": due}), encoding="utf-8")
             log(f"Corbeille vidée ({due}) : {n} élément(s), {size / 1e6:.1f} Mo")
-            return {"n": n, "mb": round(size / 1e6, 1)}
+            res.update(n=n, mb=round(size / 1e6, 1))
+            return res
         except Exception:
             log("Corbeille : " + traceback.format_exc())
             return None
@@ -373,6 +377,101 @@ def trash_due(today):
             return f"{y:04d}-{m:02d}-{day:02d}"
         y, m = (y, m - 1) if m > 1 else (y - 1, 12)
     return f"{y:04d}-{m:02d}-30"
+
+
+AUDIO_EXT = {".ogg", ".opus", ".wav", ".m4a", ".mp3", ".webm", ".aac"}
+
+
+def _trash_targets():
+    """Nom de dossier -> dossiers (relatifs à Mes cours) des cours encore dans l'appli. Un cours fusionné avec un autre
+    (copie « merged-… ») renvoie vers le dossier du cours qui l'a absorbé."""
+    by_id, merged = {}, []
+    for p in DB_DIR.glob("*.json"):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if d.get("kind") == "course" and d.get("folder"):
+            by_id[p.stem] = d["folder"]
+        elif d.get("kind") == "merged-backup" and d.get("folder"):
+            merged.append((d["folder"], d.get("mergedInto")))
+    names, titles = {}, {}
+    for f in by_id.values():
+        names.setdefault(Path(f).name.lower(), []).append(f)
+        titles.setdefault(_title_key(Path(f).name), []).append(f)
+    for f, into in merged:
+        if into in by_id:
+            names.setdefault(Path(f).name.lower(), []).append(by_id[into])
+    return names, titles
+
+
+def _title_key(name):
+    """Titre du dossier sans la date ni les suffixes ajoutés par l'appli (« (8dv5) », « mxesqmkt »)."""
+    n = re.sub(r" [0-9a-z]{7,}$", "", name)
+    n = re.sub(r"^\d{4}-\d{2}-\d{2}\s*-\s*", "", n)
+    n = re.sub(r"\s*\([0-9a-z]{4}\)$", "", n)
+    return re.sub(r"\W+", " ", n.lower()).strip()
+
+
+def rescue_trash(root):
+    """Avant de vider : ce qui sert encore est remis à sa place, le reste peut partir.
+    - dossier d'un cours toujours dans l'appli mais disparu de Mes cours : remis en entier ;
+    - doublon ou ancien nom d'un cours existant : son audio et ses documents (PDF, Word, photos…) absents du
+      dossier actuel y sont déplacés (ex. l'enregistrement resté dans l'ancien dossier après un renommage) ;
+    - cours supprimé dans l'appli : rien n'est gardé.
+    Renvoie la liste de ce qui a été récupéré."""
+    root = Path(root)
+    trash = root / "_Corbeille"
+    if not trash.is_dir():
+        return []
+    (names, titles), out = _trash_targets(), []
+    for p in sorted(trash.iterdir()):
+        if not p.is_dir():
+            continue
+        key = re.sub(r" [0-9a-z]{7,}$", "", p.name).lower()  # suffixe ajouté quand le nom existait déjà
+        targets, exact = set(names.get(key) or []), True
+        if not targets:
+            # même cours rangé sous une autre date (« 2026-09-08 - Contrôle Continu » -> « Maths/2026-11-27 - Contrôle Continu ») :
+            # même titre, et même matière si cours.md la donne ; on ne reprend alors que l'audio et les documents
+            head = (importeur._read(p / "cours.md") or "").splitlines()[1:2]
+            subj = re.match(r"^\*(.+?) · ", head[0].strip()) if head else None
+            exact = False
+            targets = {f for f in titles.get(_title_key(p.name)) or []
+                       if (root / f).is_dir() and (not subj or f.split("/")[0].lower() == subj.group(1).strip().lower())}
+        if len(targets) != 1:
+            continue
+        rel = targets.pop()
+        dest = root / rel
+        try:
+            if not dest.exists():
+                if not exact:
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(p), str(dest))
+                out.append(f"{rel} (dossier entier)")
+                continue
+            have = {(f.suffix.lower(), f.stat().st_size) for f in dest.iterdir() if f.is_file()}
+            for f in sorted(p.rglob("*")):
+                ext = f.suffix.lower()
+                if not f.is_file() or f.name.lower() in importeur.OWN_FILES or f.name.startswith(("~$", ".")):
+                    continue
+                if ext not in AUDIO_EXT and ext not in importeur.DOC_EXT:
+                    continue
+                if (ext, f.stat().st_size) in have:
+                    continue  # déjà dans le dossier du cours
+                to = dest / f.name
+                n = 2
+                while to.exists():
+                    to = dest / f"{f.stem} {n}{f.suffix}"
+                    n += 1
+                shutil.move(str(f), str(to))
+                have.add((ext, to.stat().st_size))
+                out.append(f"{rel}/{to.name}")
+        except OSError:
+            log("Corbeille, récupération de " + p.name + " : " + traceback.format_exc().splitlines()[-1])
+    if out:
+        log("Récupéré de la corbeille : " + " ; ".join(out))
+    return out
 
 
 def empty_trash(folder):
