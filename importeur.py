@@ -271,6 +271,23 @@ def read_pptx(path):
     return [course(Path(path).stem, "".join(parts), text, when, Path(path).name)] if len(text.strip()) >= 20 else []
 
 
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".webp"}
+
+
+def read_image(path):
+    """Une photo (tableau, polycopié, cahier) : texte lu par la reconnaissance de texte de Windows (gratuite, sur le PC)."""
+    import subprocess
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("ocr.ps1")), str(path)],
+                       capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    text = r.stdout.decode("utf-8", "replace").strip()
+    if r.returncode != 0 and not text:
+        raise ValueError("photo illisible (" + (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["format inconnu"])[0][:120] + ")")
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    html_body = f"<p><i>Texte lu sur la photo {esc(Path(path).name)}</i></p>" + "".join(f"<p>{esc(l)}</p>" for l in lines)
+    when = datetime.fromtimestamp(Path(path).stat().st_mtime).date().isoformat()
+    return [course(Path(path).stem, html_body, "\n".join(lines), when, Path(path).name)] if len(text) >= 20 else []
+
+
 def read_text(path):
     raw = Path(path).read_bytes()
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
@@ -311,8 +328,10 @@ def read_files(paths):
                 found += read_text(p)
             elif ext == ".pptx":
                 found += read_pptx(p)
+            elif ext in IMAGE_EXT:
+                found += read_image(p)
             else:
-                errors.append(f"{Path(p).name} : format non pris en charge (utilise .docx, .pdf, .pptx, .txt ou .md)")
+                errors.append(f"{Path(p).name} : format non pris en charge (utilise .docx, .pdf, .pptx, .txt, .md ou une photo)")
         except Exception as e:  # fichier abîmé, protégé par mot de passe…
             errors.append(f"{Path(p).name} : lecture impossible ({e})")
     secrets = [c for c in found if c.get("secret")]
@@ -458,7 +477,7 @@ def _key(rel):
 
 # ---------------- documents posés dans le dossier d'un cours ----------------
 OWN_FILES = {"cours.md", "fiches et quiz.md", "texte d'origine.txt", "transcription.txt", "desktop.ini", "thumbs.db"}
-DOC_EXT = {".pdf", ".docx", ".pptx", ".txt", ".md"}
+DOC_EXT = {".pdf", ".docx", ".pptx", ".txt", ".md"} | IMAGE_EXT
 MEDIA_EXT = {".ogg", ".opus", ".wav", ".mp3", ".m4a", ".webm", ".flac", ".aac", ".mp4", ".mkv", ".avi", ".mov", ".lnk",
              ".tmp", ".crdownload", ".part"}
 
@@ -477,11 +496,12 @@ def _doc_files(d):
 def read_doc(f):
     """Un document en un seul morceau : {html, text} ou {error}."""
     if f.suffix.lower() not in DOC_EXT:
-        return {"error": "format non lu par l'appli (elle lit les PDF, Word, PowerPoint et fichiers texte)"}
+        return {"error": "format non lu par l'appli (elle lit les PDF, Word, PowerPoint, fichiers texte et photos)"}
     found, errors = read_files([str(f)])
     text = "\n\n".join(c["text"] for c in found).strip()
     if len(text) < 40:
-        why = errors[0].split(" : ", 1)[-1] if errors else "aucun texte lisible (document scanné ou image ?)"
+        why = errors[0].split(" : ", 1)[-1] if errors else ("aucun texte lisible sur la photo (écriture trop petite, floue ou à la main ?)"
+                                                             if f.suffix.lower() in IMAGE_EXT else "aucun texte lisible (document scanné ?)")
         return {"error": why}
     return {"html": "".join(c["html"] for c in found)[:MAX_CHARS], "text": text[:MAX_CHARS]}
 

@@ -76,7 +76,7 @@ async function syncFolders() {
   setTimeout(() => { try { if (pendingC().length) autoRun(true); } catch (e) {} }, 4000);
 }
 
-/* Documents (PDF, Word, PowerPoint, texte) posés dans le dossier d'un cours : ajoutés au cours,
+/* Documents (PDF, Word, PowerPoint, texte, photos) posés dans le dossier d'un cours : ajoutés au cours,
    puis fiches, flashcards et quiz refaits par l'IA pour les prendre en compte. Vérifié à l'ouverture puis chaque minute. */
 let docsBusy = false;
 async function syncDocs() {
@@ -120,7 +120,7 @@ async function syncDocs() {
         " : fiches et quiz vont être refaits avec.", "ok");
       setTimeout(() => { try { autoRun(true); } catch (e) {} }, 1500);
     }
-    if (bad.length) toast("Document non lu : " + bad.join(", ") + ". L'appli lit les PDF, Word, PowerPoint et fichiers texte.", "err");
+    if (bad.length) toast("Document non lu : " + bad.join(", ") + ". L'appli lit les PDF, Word, PowerPoint, fichiers texte et photos.", "err");
     if (added || bad.length) { try { rerender(); } catch (e) {} }
     return added;
   } catch (e) { console.warn("documents des cours", e); return 0; }

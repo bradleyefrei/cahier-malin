@@ -239,7 +239,7 @@ class Api:
     # ----- importer des cours (OneNote, Word, PDF, texte) -----
     def import_pick(self):
         r = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
-                                            file_types=("Cours (*.docx;*.pdf;*.pptx;*.txt;*.md)", "Tous les fichiers (*.*)"))
+                                            file_types=("Cours et photos (*.docx;*.pdf;*.pptx;*.txt;*.md;*.jpg;*.jpeg;*.png;*.heic)", "Tous les fichiers (*.*)"))
         if not r:
             return None
         paths = [r] if isinstance(r, str) else list(r)
