@@ -18,34 +18,49 @@ const DIR_RENAME = {
   "Eco Management": "CEJM",
   "Eco Mangement": "CEJM",
   "Droit": "CEJM",
+  "Cybersecurité": "Cybersécurité (BTS, première année)",
+  "Cybersecurite": "Cybersécurité (BTS, première année)",
 };
 let dirSynced = false;
 
-/* Économie, management et droit font partie du CEJM (culture économique, juridique et managériale) :
-   un cours rangé dans l'une de ces matières passe en CEJM, et son dossier va dans Mes cours\CEJM.
-   Fait à l'ouverture puis chaque minute (un nouveau cours créé dans « Eco Management » est rangé aussitôt). */
-const TO_CEJM = /^(?:[ée]co(?:nomie)?(?:\s*(?:et|&|-)?\s*mana?ge?ment)?|mana?ge?ment|droit|juridique)$/i;
-let cejmBusy = false;
-async function mergeIntoCejm() {
-  if (cejmBusy || !S.loaded) return 0;
-  cejmBusy = true;
-  let n = 0;
+/* Matières en double regroupées (une seule matière, un seul dossier dans Mes cours) :
+   - économie, management et droit font partie du CEJM (culture économique, juridique et managériale) ;
+   - « Culture General » (sans accent) -> « Culture générale » ;
+   - « Cybersecurité » (sans accent) -> « Cybersécurité (BTS, première année) ».
+   Le cours change de matière et son dossier est déplacé. Fait à l'ouverture puis chaque minute
+   (un nouveau cours créé dans l'ancienne matière est rangé aussitôt). */
+const SUBJECT_MERGE = [
+  [/^(?:[ée]co(?:nomie)?(?:\s*(?:et|&|-)?\s*mana?ge?ment)?|mana?ge?ment|droit|juridique)$/i, "CEJM"],
+  [/^culture\s*g[ée]n[ée]rale?$/i, "Culture générale"],
+  [/^cyber\s*-?\s*s[ée]curit[ée]$/i, "Cybersécurité (BTS, première année)"],
+];
+const mergedSubject = s => { s = String(s || "").trim(); const r = SUBJECT_MERGE.find(([re, to]) => re.test(s) && s !== to); return r ? r[1] : null; };
+let mergeBusy = false;
+async function mergeSubjects() {
+  if (mergeBusy || !S.loaded) return 0;
+  mergeBusy = true;
+  const moved = {};
   try {
     const all = S.courses.filter(c => c && c.kind === "course");
-    const ref = all.find(c => c.subject === "CEJM" && c.subjectId && c.subjectId !== "new");
     for (const c of all) {
-      if (!TO_CEJM.test(String(c.subject || "").trim())) continue;
+      const to = mergedSubject(c.subject);
+      if (!to) continue;
       if (R.course === c && (R.on || R.finishing)) continue;   // cours en train d'être enregistré : à la vérification suivante
-      c.subject = "CEJM";
+      const ref = all.find(x => x.subject === to && x.subjectId && x.subjectId !== "new");
+      const from = c.subject;
+      c.subject = to;
       c.subjectId = ref ? ref.subjectId : "new";
       delete c.webKey;
-      if (D.full && dev.root && c.folder) { try { await courseFolder(c); } catch (e) { console.warn("dossier CEJM", e); } }
+      // Windows ne distingue pas les majuscules : « Culture Générale\… » est déjà le bon dossier, on n'y touche pas
+      const sameDir = c.folder && c.folder.normalize("NFC").toLowerCase() === wantRel(c).normalize("NFC").toLowerCase();
+      if (D.full && dev.root && c.folder && !sameDir) { try { await courseFolder(c); } catch (e) { console.warn("dossier de matière", e); } }
       saveCourse(c, true);
-      n++;
+      (moved[to] = moved[to] || new Set()).add(from);
     }
-    if (n) { toast(`📚 ${n} cours d'Eco Management / Droit rangé${n > 1 ? "s" : ""} dans CEJM.`, "ok"); try { rerender(); } catch (e) {} }
-  } finally { cejmBusy = false; }
-  return n;
+    const parts = Object.entries(moved).map(([to, from]) => [...from].join(" / ") + " → " + to);
+    if (parts.length) { toast("📚 Matières regroupées : " + parts.join(" ; ") + ".", "ok"); try { rerender(); } catch (e) {} }
+  } finally { mergeBusy = false; }
+  return Object.keys(moved).length;
 }
 
 async function syncFolders() {
@@ -103,7 +118,7 @@ async function syncFolders() {
     // documents déjà ajoutés avant cette version : un cours mal enregistré est réécrit avec leur texte
     try { if (checkNotesRedo(c)) saveCourse(c, true); } catch (e) {}
   }
-  await mergeIntoCejm();
+  await mergeSubjects();
   await syncDocs();
   // fiches tout de suite pour les cours qui n'en ont pas encore
   setTimeout(() => { try { if (pendingC().length) autoRun(true); } catch (e) {} }, 4000);
@@ -160,7 +175,7 @@ async function syncDocs() {
   } catch (e) { console.warn("documents des cours", e); return 0; }
   finally { docsBusy = false; }
 }
-setInterval(() => { mergeIntoCejm().then(() => syncDocs()); }, 60000);
+setInterval(() => { mergeSubjects().then(() => syncDocs()); }, 60000);
 window.cmSyncDocs = syncDocs;
 
 /* Mes cours\_Corbeille vidée le 30 de chaque mois (le dernier jour en février) pour libérer de la place.

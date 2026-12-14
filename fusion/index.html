@@ -1807,6 +1807,8 @@ const folderQ={};
 function courseFolder(c){const p=(folderQ[c.id]||Promise.resolve()).then(()=>courseFolder1(c));folderQ[c.id]=p.catch(()=>{});return p}
 async function courseFolder1(c){
   const fs=D.desk.fs,root=dev.root;let want=wantRel(c);
+  // seules les majuscules diffèrent (« Culture Générale » / « Culture générale ») : pour Windows c'est le même dossier
+  if(c.folder&&c.folder.normalize('NFC').toLowerCase()===want.normalize('NFC').toLowerCase())want=c.folder;
   if(c.folder&&c.folder!==want&&await fs.exists(root+'/'+c.folder)){
     if(await fs.exists(root+'/'+want))want+=' ('+c.id.slice(-4)+')';
     if(c.folder!==want){
