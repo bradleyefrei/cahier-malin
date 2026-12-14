@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#6d28d9">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Cahier Malin">
+<title>Cahier Malin</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{--bg:#f7f5fc;--card:#fff;--ink:#1d1830;--mute:#6b6585;--line:#e7e2f3;--acc:#6d28d9;--acc2:#ede7fb;--ok:#15803d;--okbg:#e7f6ec;--err:#b91c1c;--errbg:#fdecec;--warn:#92400e;--warnbg:#fff4d6}
+@media (prefers-color-scheme:dark){:root{--bg:#14111f;--card:#1e1a2e;--ink:#eeeaf8;--mute:#a39cbd;--line:#2f2945;--acc:#a78bfa;--acc2:#2a2242;--ok:#4ade80;--okbg:#15301f;--err:#f87171;--errbg:#3a1717;--warn:#fbbf24;--warnbg:#3a2c0c}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+main{max-width:720px;margin:0 auto;padding:14px}
+h1{font-size:1.45rem;margin:6px 0 12px}h2{font-size:1.15rem;margin:18px 0 8px}h3{font-size:1.02rem;margin:14px 0 6px}
+p{margin:6px 0}.muted{color:var(--mute)}.small{font-size:.86rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:10px 0}
+button,.btn{text-decoration:none;display:inline-block;font:inherit;border:0;border-radius:12px;padding:11px 16px;background:var(--acc2);color:var(--acc);font-weight:600;cursor:pointer}
+.btn.main,button.main{background:var(--acc);color:#fff}button:disabled{opacity:.5}
+.btn.ghost{background:transparent;padding:8px 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1}
+input,select{font:inherit;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);margin:4px 0 10px}
+label{font-size:.9rem;color:var(--mute)}
+.subj{margin-top:14px}.subj>summary{list-style:none;font-weight:700;padding:8px 2px;cursor:pointer;display:flex;justify-content:space-between}
+.subj>summary::-webkit-details-marker{display:none}
+.course{display:block;text-decoration:none;color:inherit}
+.course .t{font-weight:600}.badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.badge{font-size:.75rem;padding:3px 8px;border-radius:99px;background:var(--acc2);color:var(--acc)}
+.badge.ok{background:var(--okbg);color:var(--ok)}.badge.warn{background:var(--warnbg);color:var(--warn)}.badge.err{background:var(--errbg);color:var(--err)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
+.stat b{display:block;font-size:1.3rem}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:8px 0 4px;position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:2}
+.tabs button{white-space:nowrap;padding:8px 14px}.tabs button[aria-pressed=true]{background:var(--acc);color:#fff}
+.notes table{border-collapse:collapse;width:100%;font-size:.92rem;display:block;overflow-x:auto}.notes td,.notes th{border:1px solid var(--line);padding:6px;vertical-align:top}
+.notes .callout{background:var(--acc2);border-radius:12px;padding:8px 12px;margin:10px 0}.notes ul{padding-left:20px}.notes img{max-width:100%}
+.flash{min-height:220px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:1.15rem;cursor:pointer}
+.opt{display:block;width:100%;text-align:left;margin:8px 0;background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:500}
+.opt.good{background:var(--okbg);border-color:var(--ok);color:var(--ok)}.opt.bad{background:var(--errbg);border-color:var(--err);color:var(--err)}
+.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+nav.bottom{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 0 calc(6px + env(safe-area-inset-bottom));z-index:5}
+nav.bottom a{color:var(--mute);text-decoration:none;font-size:.75rem;text-align:center;padding:4px 12px}nav.bottom a b{display:block;font-size:1.35rem}
+nav.bottom a.on{color:var(--acc)}
+.recbtn{width:150px;height:150px;border-radius:50%;font-size:2.6rem;margin:18px auto;display:block;background:var(--acc);color:#fff}
+.recbtn.on{background:#dc2626;animation:pulse 1.6s infinite}@keyframes pulse{50%{transform:scale(.95)}}
+.meter{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:10px 0}.meter i{display:block;height:100%;background:var(--ok);transition:width .15s}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:12px 14px;border-radius:14px;z-index:9;font-size:.92rem}
+#toast.err{background:var(--err);color:#fff}#toast.ok{background:var(--ok);color:#fff}
+.mm{border-left:3px solid var(--acc);padding-left:10px;margin:8px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav class="bottom" id="nav" hidden>
+  <a href="#home" data-n="home"><b>📚</b>Cours</a>
+  <a href="#revise" data-n="revise"><b>🎯</b>Réviser</a>
+  <a href="#rec" data-n="rec"><b>🎙</b>Enregistrer</a>
+  <a href="#me" data-n="me"><b>👤</b>Moi</a>
+</nav>
+<div id="toast" hidden></div>
+<script src="config.js"></script>
+<script src="cloud-core.js"></script>
+<script>
+"use strict";
+/* Cahier Malin, appli téléphone : cours, fiches, flashcards, quiz, enregistrement.
+   Tout est gardé sur le téléphone (marche sans réseau) et se synchronise avec le compte (Supabase) :
+   on retrouve la même chose sur l'ordinateur. Les enregistrements partent sur le compte, l'ordinateur
+   les transcrit et rédige le cours, puis le résultat revient ici. */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+const arr = a => Array.isArray(a) ? a : [];
+const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const newId = () => "c-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const niceDate = d => { try { return new Date(d + "T12:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }); } catch (e) { return d; } };
+let toastT;
+function toast(m, cls) { const t = $("#toast"); t.textContent = m; t.className = cls || ""; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 4500); }
+
+/* ---------- stockage sur le téléphone (IndexedDB) ---------- */
+const idb = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open("cahier-malin", 1);
+    r.onupgradeneeded = () => { const d = r.result; for (const s of ["courses", "recs", "kv"]) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = async (store, mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction(store, mode), rq = fn(t.objectStore(store)); t.oncomplete = () => res(rq && rq.result); t.onerror = () => rej(t.error); }); };
+  return {
+    get: (s, k) => tx(s, "readonly", x => x.get(k)), put: (s, k, v) => tx(s, "readwrite", x => x.put(v, k)),
+    del: (s, k) => tx(s, "readwrite", x => x.delete(k)), all: s => tx(s, "readonly", x => x.getAll()), keys: s => tx(s, "readonly", x => x.getAllKeys()),
+  };
+})();
+
+/* ---------- état ---------- */
+const CFG = window.CM_CLOUD || {};
+const CL = CloudCore({ get: () => { try { return JSON.parse(localStorage.getItem("cm-cloud")); } catch (e) { return null; } }, set: v => localStorage.setItem("cm-cloud", JSON.stringify(v)) });
+if (CFG.url && !CL.st.url) { CL.st.url = CFG.url; CL.st.key = CFG.key; CL.save(); }
+const S = { courses: [], profile: { xp: 0, streak: 0, lastDay: null, daily: {} }, recs: [], remoteRecs: [], syncing: false, lastSync: 0, err: "" };
+async function load() {
+  S.courses = (await idb.all("courses")) || [];
+  S.profile = Object.assign(S.profile, (await idb.get("kv", "profile")) || {});
+  S.recs = (await idb.all("recs")) || [];
+}
+async function saveCourse(c, touch) { if (touch !== false) c.updatedAt = Date.now(); await idb.put("courses", c.id, c); scheduleSync(); }
+function saveProfile() { idb.put("kv", "profile", S.profile); scheduleSync(); }
+function addXp(n) {
+  const p = S.profile, t = today();
+  p.xp = (p.xp || 0) + n;
+  if (p.lastDay !== t) { const y = new Date(Date.now() - 864e5); const ys = y.getFullYear() + "-" + String(y.getMonth() + 1).padStart(2, "0") + "-" + String(y.getDate()).padStart(2, "0"); p.streak = p.lastDay === ys ? (p.streak || 0) + 1 : 1; p.lastDay = t; }
+  p.daily = p.daily && p.daily.day === t ? p.daily : { day: t, cards: 0, quiz: 0 };
+  saveProfile();
+}
+const courses = () => S.courses.filter(c => c && c.kind === "course" && !c.deleted);
+const byId = id => S.courses.find(c => c.id === id);
+
+/* ---------- synchronisation ---------- */
+let syncT;
+function scheduleSync() { clearTimeout(syncT); syncT = setTimeout(() => sync(), 2500); }
+async function sync(manual) {
+  if (S.syncing || !CL.loggedIn() || !navigator.onLine) return;
+  S.syncing = true; S.err = "";
+  try {
+    const { rows, mark } = await CL.pull();
+    for (const row of rows) {
+      const ts = Date.parse(row.updated_at) || 0, local = byId(row.id);
+      if (row.deleted) { if (local && (local.updatedAt || 0) <= ts + 1000) { S.courses = S.courses.filter(c => c !== local); await idb.del("courses", row.id); } continue; }
+      if (local && (local.updatedAt || 0) >= ts - 500) {   // le téléphone a plus récent : il garde sa version, avec les progrès faits sur l'ordi
+        if (cloudMergeProgress(local, row.data)) { local.updatedAt = Date.now(); await idb.put("courses", local.id, local); }
+        continue;
+      }
+      const c = Object.assign({}, row.data || {}, { id: row.id, updatedAt: ts });
+      if (local && cloudMergeProgress(c, local)) c.updatedAt = Date.now();   // les progrès faits ici restent (et repartent)
+      if (local) Object.keys(local).forEach(k => delete local[k]), Object.assign(local, c); else S.courses.push(c);
+      CL.st.pushed[row.id] = ts;
+      await idb.put("courses", row.id, local || c);
+    }
+    CL.pulled(mark);
+    const out = [];
+    for (const g of CL.st.gone) out.push({ id: g.id, data: {}, deleted: true, updated_at: g.at });
+    for (const c of S.courses) if (c.kind === "course" && (c.updatedAt || 0) > (CL.st.pushed[c.id] || 0)) { const d = Object.assign({}, c); delete d.id; out.push({ id: c.id, data: d, updated_at: c.updatedAt, _c: 1 }); }
+    if (out.length) { await CL.push(out); out.forEach(r => { if (r._c) CL.st.pushed[r.id] = r.updated_at; }); CL.st.gone = []; CL.save(); }
+    const remote = await CL.getProfile().catch(() => null);
+    const m = cloudMergeProfile(S.profile, remote);
+    if (m.changed) await idb.put("kv", "profile", S.profile);
+    if (remote && remote.level) S.profile.level = remote.level;
+    if (m.push) await CL.putProfile({ level: (remote && remote.level) || null, settings: { xp: S.profile.xp || 0, streak: S.profile.streak || 0, lastDay: S.profile.lastDay || null } });
+    await sendRecs();
+    S.remoteRecs = (await CL.recordings().catch(() => [])) || [];
+    S.lastSync = Date.now();
+    if (manual) toast("Synchronisé ✓", "ok");
+  } catch (e) {
+    S.err = e && e.code === "logged_out" ? "Session expirée : reconnecte-toi." : (e && e.message) || "Synchronisation impossible";
+    if (manual) toast(S.err, "err");
+    if (e && e.code === "logged_out") route();
+  } finally { S.syncing = false; if (!REC.on && !QZ && !FC) route(true); }
+}
+setInterval(() => sync(), 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
+window.addEventListener("online", () => sync());
+
+/* ---------- enregistrement (par morceaux de 20 min, gardés sur le téléphone jusqu'à l'envoi) ---------- */
+const SEG_MS = 20 * 60 * 1000;
+const REC = { on: false, stream: null, mr: null, chunks: [], t0: 0, segT0: 0, course: null, lock: null, timer: null, level: 0, ctx: null, seg: 0 };
+function pickMime() {
+  for (const m of ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"]) if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
+  return "";
+}
+const extOf = m => /mp4|aac|m4a/.test(m) ? "m4a" : /ogg/.test(m) ? "ogg" : "webm";
+async function wake() { try { if ("wakeLock" in navigator) REC.lock = await navigator.wakeLock.request("screen"); } catch (e) {} }
+document.addEventListener("visibilitychange", () => { if (REC.on && !document.hidden) wake(); });
+async function recStart(subject, title) {
+  if (!window.MediaRecorder) { toast("Ce téléphone ne permet pas d'enregistrer depuis l'appli (mets à jour le système).", "err"); return; }
+  try { REC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
+  catch (e) { toast("Micro refusé : autorise le micro pour Cahier Malin dans les réglages du téléphone.", "err"); return; }
+  const c = { id: newId(), kind: "course", title: title || "", subject: subject || "Sans matière", subjectId: "new", createdAt: today(), status: "draft", html: "", raw: "", fromPhone: true, minutes: 0 };
+  S.courses.push(c); await saveCourse(c);
+  REC.course = c; REC.on = true; REC.t0 = Date.now(); REC.seg = 0;
+  await wake();
+  try { REC.ctx = new (window.AudioContext || window.webkitAudioContext)(); const an = REC.ctx.createAnalyser(); an.fftSize = 512; REC.ctx.createMediaStreamSource(REC.stream).connect(an); const buf = new Uint8Array(an.fftSize);
+    REC.timer = setInterval(() => { an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2; REC.level = Math.min(1, Math.sqrt(s / buf.length) / 40); recTick(); }, 200);
+  } catch (e) { REC.timer = setInterval(recTick, 500); }
+  newSegment();
+  route();
+}
+function newSegment() {
+  const mime = pickMime();
+  REC.chunks = []; REC.segT0 = Date.now(); REC.seg++;
+  const mr = new MediaRecorder(REC.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
+  REC.mr = mr;
+  const id = REC.course.id + "-" + REC.seg;
+  mr.ondataavailable = e => { if (e.data && e.data.size) { REC.chunks.push(e.data); idb.put("recs", id, { id, courseId: REC.course.id, mime: mr.mimeType || mime, blob: new Blob(REC.chunks, { type: mr.mimeType || mime }), minutes: (Date.now() - REC.segT0) / 60000, partial: true, at: Date.now() }); } };
+  mr.onstop = async () => {
+    const type = mr.mimeType || mime, blob = new Blob(REC.chunks, { type });
+    await idb.put("recs", id, { id, courseId: REC.course.id, mime: type, blob, minutes: (Date.now() - REC.segT0) / 60000, partial: false, at: Date.now() });
+    S.recs = await idb.all("recs");
+    if (REC.on) newSegment(); else recFinished();
+  };
+  mr.start(10000);   // un morceau toutes les 10 s : rien n'est perdu si l'appli se ferme
+}
+function recTick() {
+  if (!REC.on) return;
+  if (Date.now() - REC.segT0 > SEG_MS && REC.mr && REC.mr.state === "recording") REC.mr.stop();   // nouveau morceau (fichiers légers)
+  const el = $("#recTime"); if (el) { const s = Math.floor((Date.now() - REC.t0) / 1000); el.textContent = String(Math.floor(s / 3600)).padStart(1, "0") + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
+  const m = $("#recMeter"); if (m) m.style.width = Math.round(REC.level * 100) + "%";
+}
+function recStop() {
+  REC.on = false;
+  clearInterval(REC.timer);
+  if (REC.mr && REC.mr.state !== "inactive") REC.mr.stop(); else recFinished();
+}
+async function recFinished() {
+  try { REC.stream && REC.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  try { REC.ctx && REC.ctx.close(); } catch (e) {}
+  try { REC.lock && REC.lock.release(); } catch (e) {}
+  const c = REC.course; REC.course = null;
+  if (c) { c.minutes = Math.round((Date.now() - REC.t0) / 6000) / 10; await saveCourse(c); }
+  S.recs = await idb.all("recs");
+  toast("Enregistrement gardé ✓ Il part sur ton compte, puis ton ordi le transcrit.", "ok");
+  location.hash = c ? "#c/" + c.id : "#home";
+  sync();
+}
+async function sendRecs() {
+  // morceaux terminés (et ceux d'un enregistrement coupé net, plus vieux que 30 min) -> compte -> ordinateur
+  for (const r of (await idb.all("recs")) || []) {
+    if (r.partial && (REC.on || Date.now() - r.at < 30 * 60000)) continue;
+    if (!CL.st.pushed[r.courseId] && byId(r.courseId)) continue;   // le cours doit être en ligne avant son audio
+    const path = CL.uid() + "/" + r.id + "." + extOf(r.mime);
+    try {
+      S.upload = { id: r.id, p: 0 };
+      await CL.upload(path, r.blob, p => { S.upload.p = p; const el = $("#upBar"); if (el) el.style.width = Math.round(p * 100) + "%"; });
+      await CL.addRecording({ course_id: r.courseId, path, minutes: Math.round((r.minutes || 0) * 10) / 10 });
+      await idb.del("recs", r.id);
+    } finally { S.upload = null; }
+  }
+  S.recs = (await idb.all("recs")) || [];
+}
+
+/* ---------- écrans ---------- */
+let QZ = null, FC = null;
+function route(soft) {
+  const h = location.hash.slice(1) || "home";
+  if (!CL.loggedIn()) return viewLogin();
+  if (!localStorage.getItem("cm-guide")) { if (!soft) viewGuide(0); return; }   // la synchro ne coupe pas le guide
+  $("#nav").hidden = false;
+  const tab = h.split("/")[0];
+  document.querySelectorAll("nav.bottom a").forEach(a => a.classList.toggle("on", a.dataset.n === (tab === "c" ? "home" : tab)));
+  // après une synchro : on ne redessine pas un formulaire en cours de saisie ni une série de révision en cours
+  if (soft && (tab === "rec" || tab === "me" || (tab === "c" && (QZ || FC || (h.split("/")[2] || "cours") !== "cours")))) return;
+  if (tab === "c") return viewCourse(h.split("/")[1], h.split("/")[2] || "cours");
+  if (tab === "rec") return viewRec();
+  if (tab === "revise") return viewRevise();
+  if (tab === "me") return viewMe();
+  return viewHome();
+}
+window.addEventListener("hashchange", () => { QZ = null; FC = null; route(); scrollTo(0, 0); });
+
+/* Guide de prise en main : 3 écrans au premier lancement, à revoir depuis « Moi » */
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent), installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+const GUIDE = [
+  ["📲", "Mets l'appli sur ton écran d'accueil", installed ? "C'est déjà fait ✓ Tu l'ouvres comme une appli normale, même sans réseau." :
+    isIos ? "Dans Safari, touche le bouton Partager <b>⬆️</b> en bas, puis <b>« Sur l'écran d'accueil »</b>. Ensuite, ouvre Cahier Malin depuis son icône." :
+    "Touche le menu <b>⋮</b> en haut à droite, puis <b>« Installer l'application »</b> (ou « Ajouter à l'écran d'accueil »)."],
+  ["🎙", "Enregistre tes cours", "Onglet <b>Enregistrer</b> : choisis la matière, touche le gros bouton. Pose le téléphone <b>près du prof</b>, écran allumé. À la fin, ton <b>ordinateur</b> écrit le cours et prépare fiches, flashcards et quiz (il doit être allumé avec Cahier Malin ouvert)."],
+  ["🎯", "Révise un peu chaque jour", "Onglet <b>Réviser</b> : l'appli te montre quoi revoir en premier (contrôles proches, cartes pas encore sues). <b>20 flashcards et 1 quiz par jour</b>, ça suffit pour progresser. Tes cours restent privés : personne d'autre ne les voit."],
+];
+function viewGuide(i) {
+  i = i || 0; const g = GUIDE[i];
+  $("#nav").hidden = true;
+  $("#app").innerHTML = `<div style="text-align:center;padding-top:30px"><div style="font-size:4rem">${g[0]}</div><h1>${g[1]}</h1></div>
+    <div class="card"><p>${g[2]}</p></div>
+    <p class="small muted" style="text-align:center">${GUIDE.map((_, k) => k === i ? "●" : "○").join(" ")}</p>
+    <div class="row"><button class="btn ghost" id="gSkip">Passer</button><span class="grow"></span><button class="main" id="gNext">${i < GUIDE.length - 1 ? "Suivant →" : "C'est parti !"}</button></div>`;
+  const end = () => { localStorage.setItem("cm-guide", "1"); location.hash = "#home"; route(); };
+  $("#gSkip").onclick = end;
+  $("#gNext").onclick = () => i < GUIDE.length - 1 ? viewGuide(i + 1) : end();
+}
+
+function viewLogin() {
+  $("#nav").hidden = true;
+  $("#app").innerHTML = `<h1>📒 Cahier Malin <span class="badge">bêta</span></h1><div class="card"><p>Connecte-toi avec ton compte : tu retrouves ici les cours, fiches et quiz de ton ordinateur.</p>
+  ${CFG.url ? "" : `<label>Adresse du projet</label><input id="lUrl" value="${esc(CL.st.url)}" placeholder="https://….supabase.co"><label>Clé publique</label><input id="lKey" value="${esc(CL.st.key)}">`}
+  <label for="lMail">E-mail</label><input id="lMail" type="email" autocomplete="username" value="${esc(CL.st.email)}">
+  <label for="lPass">Mot de passe</label><input id="lPass" type="password" autocomplete="current-password">
+  <div class="row"><button class="main grow" id="lGo">Se connecter</button></div>
+  <p class="small"><button class="btn ghost" id="lLost">Mot de passe oublié ?</button></p></div>
+  <p class="small muted">Pas encore de compte ? Demande une invitation à la personne qui t'a donné l'appli.</p>`;
+  const cfg = () => { if (!CFG.url) { CL.st.url = $("#lUrl").value.trim(); CL.st.key = $("#lKey").value.trim(); } };
+  $("#lGo").onclick = async () => { cfg(); const b = $("#lGo"); b.disabled = true; try { await CL.login($("#lMail").value, $("#lPass").value); toast("Connecté ✓", "ok"); location.hash = "#home"; route(); sync(); } catch (e) { toast(e.message, "err"); b.disabled = false; } };
+  $("#lLost").onclick = async () => { cfg(); try { await CL.recover($("#lMail").value.trim()); toast("Lien envoyé : regarde tes e-mails.", "ok"); } catch (e) { toast(e.message, "err"); } };
+}
+
+function badgesOf(c) {
+  const b = [];
+  const k = c.kit;
+  const recs = S.remoteRecs.filter(r => r.course_id === c.id && r.status !== "done");
+  if (S.recs.some(r => r.courseId === c.id)) b.push('<span class="badge warn">📤 audio à envoyer</span>');
+  if (recs.some(r => r.status === "uploaded")) b.push('<span class="badge warn">⏳ en attente de l\'ordi</span>');
+  if (recs.some(r => r.status === "processing")) b.push('<span class="badge warn">✍️ transcription sur l\'ordi</span>');
+  if (recs.some(r => r.status === "error")) b.push('<span class="badge err">⚠️ audio non transcrit</span>');
+  if (k) { const n = arr(k.flashcards).length, m = arr(k.flashcards).filter((_, i) => ((c.cards || {})[i] || 1) >= 3).length; b.push(`<span class="badge ok">🃏 ${m}/${n}</span>`); if (arr(k.quiz).length) b.push(`<span class="badge">❓ ${arr(k.quiz).length}${c.best != null ? " · " + c.best + "%" : ""}</span>`); }
+  else if (c.status !== "ready" && !recs.length) b.push('<span class="badge">fiches ce soir</span>');
+  if (c.examDate) { const d = Math.round((new Date(c.examDate) - new Date(today())) / 864e5); if (d >= 0) b.push(`<span class="badge err">📅 contrôle ${d ? "dans " + d + " j" : "aujourd'hui"}</span>`); }
+  return b.join("");
+}
+function courseCard(c) {
+  return `<a class="card course" href="#c/${esc(c.id)}"><div class="t">${esc(c.title || "Cours du " + niceDate(c.createdAt))}</div><div class="small muted">${esc(niceDate(c.createdAt))}${c.minutes ? " · " + Math.round(c.minutes) + " min" : ""}</div><div class="badges">${badgesOf(c)}</div></a>`;
+}
+function viewHome() {
+  const cs = courses().sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+  const subj = {};
+  cs.forEach(c => (subj[c.subject || "Sans matière"] = subj[c.subject || "Sans matière"] || []).push(c));
+  const p = S.profile;
+  let h = `<div class="row"><h1 class="grow">📒 Mes cours</h1><button class="btn ghost" id="sy">${S.syncing ? "…" : "↻"}</button></div>
+  <div class="stats"><div class="stat"><b>🔥 ${p.streak || 0}</b><span class="small muted">jours de suite</span></div><div class="stat"><b>⭐ ${p.xp || 0}</b><span class="small muted">points</span></div><div class="stat"><b>${cs.length}</b><span class="small muted">cours</span></div></div>`;
+  if (S.err) h += `<p class="card small" style="color:var(--err)">⚠️ ${esc(S.err)}</p>`;
+  if (S.recs.length) h += `<div class="card small">📤 ${S.recs.length} morceau(x) d'enregistrement en attente d'envoi${S.upload ? ` <div class="bar"><i id="upBar" style="width:${Math.round(S.upload.p * 100)}%"></i></div>` : navigator.onLine ? "…" : " (pas de réseau)"}</div>`;
+  h += `<input type="search" id="q" placeholder="Chercher un cours…">`;
+  if (!cs.length) h += `<div class="card"><p>Aucun cours pour l'instant.</p><p class="small muted">Enregistre ton premier cours avec 🎙, ou ouvre Cahier Malin sur ton ordi : tes cours y apparaîtront ici.</p></div>`;
+  for (const [s, list] of Object.entries(subj).sort()) h += `<details class="subj" open><summary><span>${esc(s)}</span><span class="muted small">${list.length}</span></summary>${list.map(courseCard).join("")}</details>`;
+  $("#app").innerHTML = h;
+  $("#sy").onclick = () => sync(true);
+  $("#q").oninput = e => { const v = e.target.value.toLowerCase(); document.querySelectorAll(".course").forEach(a => a.style.display = a.textContent.toLowerCase().includes(v) ? "" : "none"); };
+}
+
+/* Réviser : ce qui fait avancer aujourd'hui (contrôles proches, cartes pas encore sues, quiz jamais faits) */
+function viewRevise() {
+  const p = S.profile, t = today(), d = p.daily && p.daily.day === t ? p.daily : { cards: 0, quiz: 0 };
+  const withKit = courses().filter(c => c.kit);
+  const score = c => {
+    let s = 0;
+    if (c.examDate) { const days = (new Date(c.examDate) - new Date(t)) / 864e5; if (days >= 0) s += 100 - Math.min(days, 30) * 3; }
+    const fc = arr(c.kit.flashcards), unk = fc.filter((_, i) => ((c.cards || {})[i] || 1) < 3).length;
+    s += unk * 2 + (c.best == null ? 15 : (100 - c.best) / 5);
+    s += Math.min(14, Math.max(0, (new Date(t) - new Date(c.lastRevised || c.createdAt || t)) / 864e5));   // pas revu depuis longtemps
+    return s;
+  };
+  const top = withKit.sort((a, b) => score(b) - score(a)).slice(0, 5);
+  let h = `<h1>🎯 Réviser</h1><div class="card"><b>Objectif du jour</b><p class="small muted">20 flashcards et 1 quiz : un peu chaque jour, c'est ce qui fait retenir.</p>
+    <p class="small">🃏 ${Math.min(d.cards, 20)}/20</p><div class="bar"><i style="width:${Math.min(100, d.cards * 5)}%"></i></div>
+    <p class="small">❓ ${Math.min(d.quiz, 1)}/1</p><div class="bar"><i style="width:${d.quiz ? 100 : 0}%"></i></div></div>`;
+  if (!top.length) h += `<div class="card"><p>Les fiches et quiz arrivent dès que ton ordi a rédigé tes cours.</p></div>`;
+  else h += `<h2>À réviser en priorité</h2>` + top.map(c => `<div class="card"><div class="t"><b>${esc(c.title || "Cours")}</b></div><div class="small muted">${esc(c.subject || "")}</div><div class="badges">${badgesOf(c)}</div>
+    <div class="row" style="margin-top:8px"><a class="btn" href="#c/${esc(c.id)}/flash">🃏 Flashcards</a><a class="btn" href="#c/${esc(c.id)}/quiz">❓ Quiz</a></div></div>`).join("");
+  $("#app").innerHTML = h;
+}
+
+function viewMe() {
+  const p = S.profile;
+  $("#app").innerHTML = `<h1>👤 Moi</h1><div class="card"><p><b>${esc(CL.st.email)}</b></p><p class="small muted">${p.level ? "Niveau : " + esc(p.level) + " · " : ""}${S.lastSync ? "Synchronisé à " + new Date(S.lastSync).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "Pas encore synchronisé"}</p>
+  <div class="row"><button id="sy">Synchroniser</button><button class="btn ghost" id="out">Se déconnecter</button></div></div>
+  <div class="card small"><b>Bon à savoir</b><p class="muted">📱 Sur iPhone, l'enregistrement s'arrête si l'écran se verrouille : laisse l'appli ouverte. L'audio est gardé sur le téléphone tant qu'il n'est pas parti sur ton compte.</p>
+  <p class="muted">💻 C'est ton ordinateur (Cahier Malin ouvert) qui écrit le cours, puis l'audio est effacé du compte.</p>
+  <p class="muted">🔒 Ton espace est privé : seuls tes appareils voient tes cours.</p>
+  <button id="guide">Revoir le guide</button></div>
+  <p class="small muted" style="text-align:center">Cahier Malin · version bêta · un souci ? Dis-le à la personne qui t'a invité·e.</p>`;
+  $("#sy").onclick = () => sync(true);
+  $("#guide").onclick = () => viewGuide(0);
+  $("#out").onclick = () => { if (!confirm("Se déconnecter ? Les cours restent sur ton compte.")) return; CL.logout(); route(); };
+}
+
+function sanitize(html) {
+  const d = new DOMParser().parseFromString("<div>" + String(html || "") + "</div>", "text/html");
+  d.querySelectorAll("script,style,iframe,object,embed,link,meta,form,input,button").forEach(n => n.remove());
+  d.querySelectorAll("*").forEach(n => { for (const a of [...n.attributes]) { if (/^on/i.test(a.name) || (/^(href|src)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) n.removeAttribute(a.name); } });
+  return d.body.firstChild.innerHTML;
+}
+function viewCourse(id, tab) {
+  const c = byId(id);
+  if (!c) { $("#app").innerHTML = `<p>Ce cours n'existe plus.</p><a class="btn" href="#home">Retour</a>`; return; }
+  const k = c.kit || {};
+  const tabs = [["cours", "📝 Cours"], ["fiches", "📌 Fiches"], ["flash", "🃏 Flashcards"], ["quiz", "❓ Quiz"]];
+  let h = `<a class="btn ghost" href="#home">← Cours</a><h1>${esc(c.title || "Cours du " + niceDate(c.createdAt))}</h1><p class="small muted">${esc(c.subject || "")} · ${esc(niceDate(c.createdAt))}</p><div class="badges">${badgesOf(c)}</div>
+    <div class="tabs">${tabs.map(([t, l]) => `<button aria-pressed="${t === tab}" data-tab="${t}">${l}</button>`).join("")}</div><div id="pane"></div>`;
+  $("#app").innerHTML = h;
+  document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { location.hash = "#c/" + c.id + "/" + b.dataset.tab; });
+  const pane = $("#pane");
+  if (tab === "fiches") {
+    if (!c.kit) { pane.innerHTML = noKit(c); return; }
+    let f = arr(k.fiches).map(x => `<div class="card"><h3>${md(x.titre)}</h3><ul>${arr(x.essentiel).map(e => `<li>${md(e)}</li>`).join("")}</ul>${x.astuce ? `<p class="small">💡 ${md(x.astuce)}</p>` : ""}</div>`).join("");
+    if (arr(k.mnemos).length) f += `<h2>🧠 Pour retenir</h2>` + k.mnemos.map(m => `<div class="card"><b>${md(m.pour)}</b><p>${md(m.astuce)}</p></div>`).join("");
+    const mm = k.carte_mentale;
+    if (mm && mm.centre) f += `<h2>🗺 Carte mentale : ${md(mm.centre)}</h2>` + arr(mm.branches).map(b => `<div class="mm"><b>${md(b.titre)}</b><div class="small">${arr(b.feuilles).map(md).join(" · ")}</div></div>`).join("");
+    if (arr(k.feynman).length) f += `<h2>🎓 Explique-le simplement</h2><ul>${k.feynman.map(x => `<li>${md(x)}</li>`).join("")}</ul>`;
+    pane.innerHTML = f;
+  } else if (tab === "flash") {
+    if (!arr(k.flashcards).length) { pane.innerHTML = noKit(c); return; }
+    flashView(c, pane);
+  } else if (tab === "quiz") {
+    if (!arr(k.quiz).length) { pane.innerHTML = noKit(c); return; }
+    quizView(c, pane);
+  } else {
+    pane.innerHTML = c.html && c.html.replace(/<[^>]+>/g, "").trim() ? `<div class="card notes">${sanitize(c.html)}</div>` : `<div class="card"><p>Le cours n'est pas encore rédigé.</p><p class="small muted">${S.recs.some(r => r.courseId === c.id) ? "L'enregistrement attend d'être envoyé (il faut du réseau)." : "Ton ordi s'en occupe : la transcription puis les fiches arrivent ici automatiquement."}</p></div>`;
+    pane.insertAdjacentHTML("beforeend", `<div class="row" style="margin-top:14px"><button class="btn ghost" id="del">🗑 Supprimer ce cours</button></div>`);
+    $("#del").onclick = async () => {
+      if (!confirm("Supprimer « " + (c.title || "ce cours") + " » sur le téléphone ET l'ordinateur ?")) return;
+      S.courses = S.courses.filter(x => x !== c); await idb.del("courses", c.id);
+      CL.st.gone.push({ id: c.id, at: Date.now() }); CL.save(); scheduleSync(); location.hash = "#home";
+    };
+  }
+}
+const noKit = c => `<div class="card"><p>Fiches, flashcards et quiz pas encore prêts.</p><p class="small muted">Ton ordi les prépare (le soir, ou dès qu'un enregistrement est transcrit). Ils apparaîtront ici tout seuls.</p></div>`;
+
+function flashView(c, pane) {
+  const cards = arr(c.kit.flashcards);
+  c.cards = c.cards || {};
+  if (!FC || FC.id !== c.id) FC = { id: c.id, order: shuffle(cards.map((_, i) => i)).sort((a, b) => (c.cards[a] || 1) - (c.cards[b] || 1)), i: 0, flip: false, ok: 0 };
+  const mastered = cards.filter((_, i) => (c.cards[i] || 1) >= 3).length;
+  if (FC.i >= FC.order.length) {
+    pane.innerHTML = `<div class="card"><h3>Série terminée 🎉</h3><p>${FC.ok}/${FC.order.length} sues · ${mastered}/${cards.length} maîtrisées</p><button class="main" id="again">Recommencer</button></div>`;
+    $("#again").onclick = () => { FC = null; flashView(c, pane); };
+    return;
+  }
+  const idx = FC.order[FC.i], card = cards[idx];
+  pane.innerHTML = `<p class="small muted">${FC.i + 1}/${FC.order.length} · ${mastered} maîtrisée(s)</p><div class="bar"><i style="width:${Math.round(FC.i / FC.order.length * 100)}%"></i></div>
+    <div class="card flash" id="fc">${FC.flip ? md(card.r) : `<b>${md(card.q)}</b>`}</div>
+    ${FC.flip ? `<div class="row"><button class="grow" id="no">✗ Pas encore</button><button class="main grow" id="yes">✓ Je savais</button></div>` : `<p class="small muted" style="text-align:center">Touche la carte pour voir la réponse</p>`}`;
+  $("#fc").onclick = () => { FC.flip = !FC.flip; flashView(c, pane); };
+  const ans = ok => {
+    c.cards[idx] = ok ? Math.min(3, (c.cards[idx] || 1) + 1) : 1;
+    if (ok) { FC.ok++; addXp(5); } else addXp(0);
+    const d = S.profile.daily; if (d) d.cards = (d.cards || 0) + 1;
+    c.lastRevised = today();
+    FC.i++; FC.flip = false; saveCourse(c); flashView(c, pane);
+  };
+  if (FC.flip) { $("#no").onclick = () => ans(false); $("#yes").onclick = () => ans(true); }
+}
+const cleanOpt = s => String(s ?? "").replace(/^\s*[\(\[]?[A-Da-d][\)\].:]\s+/, "");
+function quizView(c, pane) {
+  const qs = arr(c.kit.quiz);
+  if (!QZ || QZ.id !== c.id) QZ = { id: c.id, order: shuffle(qs.map((_, i) => i)), i: 0, pick: null, score: 0, combo: 0 };
+  if (QZ.i >= QZ.order.length) {
+    const pc = Math.round(QZ.score / QZ.order.length * 100);
+    if (c.best == null || pc > c.best) c.best = pc;
+    c.lastRevised = today(); saveCourse(c);
+    const d = S.profile.daily; if (d && !QZ.counted) { d.quiz = (d.quiz || 0) + 1; QZ.counted = true; saveProfile(); }
+    pane.innerHTML = `<div class="card"><h3>${pc >= 80 ? "Bravo 🎉" : pc >= 50 ? "Pas mal 💪" : "On s'accroche 📚"}</h3><p>${QZ.score}/${QZ.order.length} bonnes réponses (${pc} %)</p><p class="small muted">Meilleur score : ${c.best} %</p><button class="main" id="again">Refaire le quiz</button></div>`;
+    $("#again").onclick = () => { QZ = null; quizView(c, pane); };
+    return;
+  }
+  const q = qs[QZ.order[QZ.i]], good = Number(q.bonne);
+  pane.innerHTML = `<p class="small muted">Question ${QZ.i + 1}/${QZ.order.length} · score ${QZ.score}</p><div class="bar"><i style="width:${Math.round(QZ.i / QZ.order.length * 100)}%"></i></div>
+    <div class="card"><b>${md(q.question)}</b>${arr(q.choix).map((ch, i) => `<button class="opt ${QZ.pick == null ? "" : i === good ? "good" : i === QZ.pick ? "bad" : ""}" data-i="${i}" ${QZ.pick != null ? "disabled" : ""}>${md(cleanOpt(ch))}</button>`).join("")}
+    ${QZ.pick != null ? `<p class="small">${QZ.pick === good ? "✅ Bonne réponse !" : "❌ La bonne réponse était : " + md(cleanOpt(arr(q.choix)[good]))}</p>${q.explication ? `<p class="small muted">${md(q.explication)}</p>` : ""}<button class="main" id="next">Suivant →</button>` : ""}</div>`;
+  pane.querySelectorAll(".opt").forEach(b => b.onclick = () => { QZ.pick = +b.dataset.i; if (QZ.pick === good) { QZ.score++; QZ.combo++; addXp(10 + Math.min(QZ.combo, 5) * 2); } else QZ.combo = 0; quizView(c, pane); });
+  if (QZ.pick != null) $("#next").onclick = () => { QZ.i++; QZ.pick = null; quizView(c, pane); };
+}
+
+function viewRec() {
+  if (REC.on) {
+    const c = REC.course;
+    $("#app").innerHTML = `<h1>🎙 Enregistrement</h1><p class="muted">${esc(c.subject)}${c.title ? " · " + esc(c.title) : ""}</p>
+      <div style="text-align:center;font-size:2.2rem;font-variant-numeric:tabular-nums" id="recTime">0:00:00</div><div class="meter"><i id="recMeter"></i></div>
+      <button class="recbtn on" id="stop">■</button>
+      <div class="card small">📱 Garde l'écran allumé et l'appli ouverte. L'audio est sauvegardé toutes les 10 secondes : même si l'appli se ferme, rien n'est perdu.</div>`;
+    $("#stop").onclick = () => { if (confirm("Arrêter l'enregistrement ?")) recStop(); };
+    recTick();
+    return;
+  }
+  const subjects = [...new Set(courses().map(c => c.subject).filter(Boolean))].sort();
+  $("#app").innerHTML = `<h1>🎙 Enregistrer un cours</h1><div class="card">
+    <label for="rSub">Matière</label><select id="rSub">${subjects.map(s => `<option>${esc(s)}</option>`).join("")}<option value="__new">+ Nouvelle matière…</option></select>
+    <input id="rNew" placeholder="Nom de la nouvelle matière" ${subjects.length ? "hidden" : ""}>
+    <label for="rTit">Titre (facultatif)</label><input id="rTit" placeholder="ex. Le contrat de travail">
+    <button class="recbtn" id="go">🎙</button>
+    <p class="small muted" style="text-align:center">Pose le téléphone près du prof, écran allumé.</p></div>`;
+  const sel = $("#rSub"), nw = $("#rNew");
+  if (!subjects.length) sel.value = "__new";
+  sel.onchange = () => { nw.hidden = sel.value !== "__new"; };
+  $("#go").onclick = () => {
+    const s = sel.value === "__new" ? nw.value.trim() : sel.value;
+    if (!s) { toast("Choisis la matière du cours.", "err"); return; }
+    recStart(s, $("#rTit").value.trim());
+  };
+}
+
+/* ---------- démarrage ---------- */
+(async () => {
+  try { await load(); } catch (e) { toast("Stockage du téléphone indisponible (mode privé ?).", "err"); }
+  route();
+  sync();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+})();
+</script>
+</body>
+</html>

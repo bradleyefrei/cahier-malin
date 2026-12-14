@@ -62,7 +62,7 @@
     const bySub = {};
     S.courses.filter(c => c.kind === "course").forEach(c => { (bySub[c.subject || "?"] = bySub[c.subject || "?"] || []).push(`${c.id} = « ${c.title || "sans titre"} »`); });
     const subs = [...new Set(list.map(x => x.matiere))];
-    return `Tu ranges les notes de cours d'un élève de BTS SIO, exportées de OneNote. La matière de chaque morceau est déjà connue.
+    return `Tu ranges les notes de cours d'un élève de ${LVL()}, exportées de OneNote. La matière de chaque morceau est déjà connue.
 Pour chaque morceau, donne seulement :
 - "t" : le THÈME, un titre court de 2 à 6 mots (ex. « Adressage IP », « Les contrats », « Logique des propositions », « Lettre de motivation »). Ne recopie jamais une phrase du texte. Un morceau qui continue le même sujet que le précédent (même matière) garde exactement le même thème : regroupe les pages d'une même notion (ex. plusieurs pages sur les contrats = « Les contrats »).${prevTheme ? " Le thème de la page juste avant ces morceaux était « " + prevTheme + " »." : ""}
 - "e" : si le thème est déjà traité par un cours existant de la MÊME matière (liste ci-dessous), son identifiant ; sinon null.

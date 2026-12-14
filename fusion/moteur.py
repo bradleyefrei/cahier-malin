@@ -315,21 +315,25 @@ class Transcriber:
                 emit(ev="stopped")
                 return
 
-    def _transcribe(self, audio):
+    def _transcribe(self, audio, st=None):
+        """Transcrit un morceau. st = état de la transcription (langue, consigne, fin du texte précédent, gain) :
+        le micro utilise le sien (self), un fichier venu du téléphone a le sien, pour ne pas se mélanger."""
+        mic = st is None
+        st = self if mic else st
         try:
-            self.gain, self.voice = voice_gain(audio, self.voice)
-            audio = boost(audio, self.gain)
+            st.gain, st.voice = voice_gain(audio, st.voice)
+            audio = boost(audio, st.gain)
             segments, _ = self.model.transcribe(
                 audio, beam_size=1, vad_filter=True,
                 # seuil de détection de la voix abaissé (0,5 par défaut) : une voix lointaine reste moins nette que le bruit de la salle
                 vad_parameters={"min_silence_duration_ms": 500, "threshold": 0.35},
                 condition_on_previous_text=False,
-                language=None if self.lang == "auto" else self.lang,
-                multilingual=self.lang == "auto",
-                initial_prompt=((self.hint + " " + self.tail[-200:]).strip()[-450:]) or None,
+                language=None if st.lang == "auto" else st.lang,
+                multilingual=st.lang == "auto",
+                initial_prompt=((st.hint + " " + st.tail[-200:]).strip()[-450:]) or None,
             )
             parts = []
-            hint = _norm(self.hint)
+            hint = _norm(st.hint)
             for s in segments:
                 t = s.text.strip()
                 if not t or s.no_speech_prob > 0.7 or HALLUCINATIONS.search(t) or looping(t):
@@ -338,16 +342,69 @@ class Transcriber:
                 if hint:
                     t = HINT_ECHO.sub("", t).strip()
                     words = set(_norm(t).split())
-                    if not t or (words and words <= set(hint.split()) and ({"bts", "sio", "vocabulaire"} & words)):
+                    if not t or (words and words <= set(hint.split()) and ({"bts", "sio", "vocabulaire", "cours"} & words)):
                         continue
                 parts.append(t)
             text = " ".join(parts).strip()
             if text:
-                emit(ev="text", text=text)
-                self.tail = (self.tail + " " + text)[-400:]
+                if mic:
+                    emit(ev="text", text=text)
+                st.tail = (st.tail + " " + text)[-400:]
+            return text
         except Exception:
             log("Transcription impossible : " + traceback.format_exc())
-            emit(ev="warn", error="Un morceau n'a pas pu être transcrit (voir journal.txt).")
+            if mic:
+                emit(ev="warn", error="Un morceau n'a pas pu être transcrit (voir journal.txt).")
+            return ""
+
+
+def decode_audio(path):
+    """N'importe quel fichier audio (enregistrement du téléphone : m4a, webm, ogg, mp3…) -> 16 kHz mono."""
+    import av
+    import numpy as np
+    out = []
+    with av.open(str(path)) as c:
+        rs = av.AudioResampler(format="flt", layout="mono", rate=SR)
+        for fr in c.decode(c.streams.audio[0]):
+            for r in rs.resample(fr):
+                out.append(r.to_ndarray().reshape(-1))
+        for r in rs.resample(None):
+            out.append(r.to_ndarray().reshape(-1))
+    return np.concatenate(out).astype(np.float32) if out else np.zeros(0, np.float32)
+
+
+FILE_LOCK = threading.Lock()
+
+
+def transcribe_file(tr, job, path, lang="auto", hint=""):
+    """Enregistrement fait au téléphone : transcrit morceau par morceau (le micro du PC passe en priorité)."""
+    from types import SimpleNamespace
+    with FILE_LOCK:
+        keep_awake(True)
+        try:
+            tr.load()
+            for _ in range(900):
+                if tr.model is not None or tr.model_state == "error":
+                    break
+                time.sleep(1)
+            if tr.model is None:
+                raise RuntimeError("le modèle de voix n'a pas pu se charger")
+            audio = decode_audio(path)
+            st = SimpleNamespace(lang=lang or "auto", hint=str(hint or "")[:300], tail="", gain=1.0, voice=0.0)
+            parts, step = [], SR * 30
+            for i in range(0, len(audio), step):
+                while tr.state != "idle":  # un cours s'enregistre sur le PC : il passe d'abord
+                    time.sleep(3)
+                t = tr._transcribe(audio[i:i + step], st)
+                if t:
+                    parts.append(t)
+                emit(ev="file_progress", job=job, done=round(min(1.0, (i + step) / max(1, len(audio))), 3), text=t)
+            emit(ev="file_done", job=job, text=" ".join(parts), minutes=round(len(audio) / SR / 60, 1))
+        except Exception as e:
+            log("Transcription du fichier " + str(path) + " : " + traceback.format_exc())
+            emit(ev="file_done", job=job, error=str(e))
+        finally:
+            keep_awake(False)
 
 
 def _write_opus(audio_i16, path):
@@ -467,6 +524,12 @@ def _http(method, path, body=None, timeout=5):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(OLLAMA + path, data=data, method=method, headers={"Content-Type": "application/json"})
     return urllib.request.urlopen(req, timeout=timeout)
+
+
+def set_ai_model(name):
+    global AI_MODEL
+    if name:
+        AI_MODEL = str(name)
 
 
 class LocalAI:
@@ -627,6 +690,13 @@ def main():
                 t = threading.Thread(target=finalize, args=(m["folder"],), daemon=True)
                 t.start()
                 FINALIZING.append(t)
+            elif c == "transcribe_file":
+                threading.Thread(target=transcribe_file, daemon=True,
+                                 args=(tr, m.get("job"), m["path"], m.get("lang") or "auto", m.get("hint") or "")).start()
+            elif c == "ai_model":
+                # ordinateur peu puissant : modèle d'IA plus léger (ex. gemma3:1b)
+                set_ai_model(m.get("model"))
+                threading.Thread(target=ai.status, daemon=True).start()
             elif c == "discard":
                 discard()
             elif c == "ai_status":

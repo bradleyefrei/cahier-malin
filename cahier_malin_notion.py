@@ -51,7 +51,10 @@ def build_page():
     html = re.sub(r"<head[^>]*>", lambda m: m.group(0) + inject, html, count=1, flags=re.I)
     # scripts ajoutés (import, examens, sauvegarde, doublons, cours retrouvés sur le disque) : placés DANS
     # le bloc { … } du script principal, pour voir ses variables (S, D, dev…) qui n'existent qu'à l'intérieur
-    auto = "\n".join((BASE / "fusion" / f).read_text(encoding="utf-8") for f in ("import-cours.js", "exams.js", "persist.js", "dedupe.js", "dossiers.js"))
+    # + compte en ligne (téléphone <-> ordi) : cloud-core.js est le même fichier que celui de l'appli téléphone
+    auto = "\n".join((BASE / f).read_text(encoding="utf-8") for f in (
+        "fusion/import-cours.js", "fusion/exams.js", "fusion/persist.js", "fusion/dedupe.js", "fusion/dossiers.js",
+        "mobile/cloud-core.js", "fusion/cloud.js"))
     start = html.find("<script>\n{")
     end = html.find("\n}\n</script>", start)
     if start >= 0 and end > start:
@@ -259,6 +262,29 @@ class Api:
             except Exception:
                 log("Recherche internet (" + str(term) + ") : " + traceback.format_exc().splitlines()[-1])
         return out
+
+    def cloud_download(self, base, key, token, path, dest_dir, name):
+        """Enregistrement fait au téléphone (stockage Supabase privé) -> dossier du cours sur le PC."""
+        import urllib.parse
+        import urllib.request
+        try:
+            dest = Path(dest_dir)
+            dest.mkdir(parents=True, exist_ok=True)
+            out = dest / name
+            n = 2
+            while out.exists():
+                out = dest / f"{Path(name).stem} {n}{Path(name).suffix}"
+                n += 1
+            url = base.rstrip("/") + "/storage/v1/object/authenticated/enregistrements/" + urllib.parse.quote(path)
+            req = urllib.request.Request(url, headers={"apikey": key, "Authorization": "Bearer " + token})
+            tmp = out.with_suffix(out.suffix + ".part")
+            with urllib.request.urlopen(req, timeout=600) as r, tmp.open("wb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+            tmp.replace(out)
+            return {"path": str(out)}
+        except Exception as e:
+            log("Téléchargement de l'enregistrement du téléphone : " + traceback.format_exc())
+            return {"error": str(e)}
 
     def course_docs(self, root, items):
         """Documents (PDF, Word, PowerPoint, texte) posés dans le dossier d'un cours, nouveaux ou modifiés."""

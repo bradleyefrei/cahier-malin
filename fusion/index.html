@@ -913,6 +913,8 @@ function saveCourse(c,soon){
 }
 function saveProfile(){clearTimeout(timers.profile);timers.profile=setTimeout(()=>Store.put('profile',S.profile),1500)}
 const settings=()=>Object.assign({auto:true,hour:18},S.profile.settings||{});
+/* niveau et filière de l'élève (Réglages) : utilisés dans les consignes de l'IA et pour aider Whisper */
+const LVL=()=>String(settings().level||'').trim()||'BTS SIO';
 function addXp(n){
   const p=S.profile,t=today();
   if(p.lastDay!==t){p.streak=p.lastDay===addDays(t,-1)?(p.streak||0)+1:1;p.lastDay=t}
@@ -1040,7 +1042,7 @@ function aiErr(e){
   return({no_ai:'L\'IA n\'est disponible que lorsque l\'app est ouverte sur claude.ai.',engine:'L\'IA locale est choisie, mais le moteur de l\'app de bureau ne tourne pas : va dans Réglages.',not_granted:'Tu n\'as pas autorisé l\'app à utiliser Claude. Autorise-la dans ses permissions puis réessaie.',sampling_disabled:'Claude n\'est pas disponible pour ce compte.',capability_disabled:'L\'IA n\'est pas disponible dans cette fenêtre.',rate_limited:e&&e.reason==='usage_limit'?'Tu as atteint ta limite d\'utilisation de Claude. Réessaie plus tard : ton cours est sauvegardé.':'Trop de demandes d\'un coup. Réessaie dans une minute.',cancelled:'Rédaction arrêtée. Ton cours est intact.',invalid_json:'La réponse est arrivée incomplète. Relance.',prompt_too_large:'Le cours est trop long pour l\'IA. Sépare-le en deux.',refused:'Claude n\'a pas pu traiter ce texte. Vérifie le contenu puis réessaie.',empty_completion:'L\'IA n\'a rien répondu. Réessaie.',session_expired:'Reconnecte-toi à claude.ai puis réessaie.',bad_shape:'La réponse de l\'IA n\'avait pas la bonne forme. Relance.'})[e&&e.code]||'La rédaction a échoué. Ton cours est sauvegardé, réessaie dans un instant.';
 }
 function notesPrompt(c,text){
-  return `Tu es l'assistant de prise de notes d'un élève francophone de BTS SIO. Nous sommes le ${longToday()} (${today()}).
+  return `Tu es l'assistant de prise de notes d'un élève francophone de ${LVL()}. Nous sommes le ${longToday()} (${today()}).
 Voici les notes qu'il a prises pendant un cours${c.subject?' (matière : '+c.subject+')':''} : texte tapé, DICTÉ ou ENREGISTRÉ au micro puis transcrit automatiquement, donc parfois brut.
 Il peut contenir du bruit : bavardages, phrases inachevées, répétitions, mots mal reconnus, remarques hors sujet.
 
@@ -1157,7 +1159,7 @@ function fixQuiz(k){
   return drop;
 }
 function quizPrompt(c){
-  return `Tu écris un quiz de révision (QCM) pour un élève francophone de BTS SIO, à partir du cours ci-dessous. Utilise le tutoiement. Couvre tout le cours.
+  return `Tu écris un quiz de révision (QCM) pour un élève francophone de ${LVL()}, à partir du cours ci-dessous. Utilise le tutoiement. Couvre tout le cours.
 Réponds uniquement avec un objet JSON :
 {"quiz":[{"question":"la question seule","choix":["texte complet de la réponse 1","texte complet de la réponse 2","texte complet de la réponse 3","texte complet de la réponse 4"],"bonne":0,"explication":"pourquoi, en une phrase"}]}
 8 à 10 questions. Chaque élément de "choix" contient le TEXTE ENTIER de la réponse : jamais une simple lettre A, B, C ou D, et pas de lettre devant. Les réponses ne sont jamais écrites dans la question. "bonne" = index 0-3 de la bonne réponse, varie sa position, pièges plausibles.
@@ -1178,7 +1180,7 @@ function kitPrompt(c){
   const days=c.examDate?diffDays(today(),c.examDate):null;
   const src=kitSrc(c);
   const local=useLocalAi();
-  return `Tu crées un kit de révision motivant pour un élève francophone de BTS SIO, à partir du cours ci-dessous.${days!==null?' Le contrôle a lieu dans '+days+' jour(s).':''}
+  return `Tu crées un kit de révision motivant pour un élève francophone de ${LVL()}, à partir du cours ci-dessous.${days!==null?' Le contrôle a lieu dans '+days+' jour(s).':''}
 Les révisions se font le soir entre 21h et 23h : contenus courts, percutants, ludiques, jamais ennuyeux. Utilise le tutoiement. Couvre TOUT le cours.
 
 Réponds uniquement avec un objet JSON :
@@ -1626,7 +1628,7 @@ document.addEventListener('submit',async e=>{
   if(e.target.id!=='askF')return;e.preventDefault();
   const q=$('#askQ').value.trim(),c=cur(),out=$('#askA');if(!q||!c)return;
   const src=c.notes?JSON.stringify(c.notes):plainOf(c.html).slice(0,40000);
-  const prompt=`Tu es un professeur bienveillant. Réponds en français, simplement et en moins de 150 mots, à la question d'un élève de BTS SIO sur ce cours. Donne un exemple concret si utile. Pas de markdown.\n\nCOURS :\n${src}\n\nQUESTION : ${q}`;
+  const prompt=`Tu es un professeur bienveillant. Réponds en français, simplement et en moins de 150 mots, à la question d'un élève de ${LVL()} sur ce cours. Donne un exemple concret si utile. Pas de markdown.\n\nCOURS :\n${src}\n\nQUESTION : ${q}`;
   out.textContent='Réflexion…';
   if(useLocalAi()){try{out.textContent=await localAi(prompt,{json:false,onText:({text})=>{out.textContent=text}})}catch(err){out.textContent=aiErr(err)}return}
   const sample=await sampleP;if(!sample){out.textContent=aiErr({code:'no_ai'});return}
@@ -1760,7 +1762,7 @@ function recHint(c){
   S.courses.filter(x=>x&&x.kind==='course'&&x!==c&&(x.subject||'').toLowerCase()===low).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))
     .forEach(x=>keyTerms(x,8).forEach(t=>{const k=t.toLowerCase();if(!seen.has(k)){seen.add(k);terms.push(t)}}));
   const title=/^Cours [0-9a-z]{4}$/.test(c.title||'')?'':String(c.title||'').replace(/\s*-?\s*\d{1,2}[\/ ]\d{1,2}[\/ ]\d{4}\s*$/,'').trim();
-  let h=`Cours ${/^[aeiouyéèêh]/i.test(s)?"d'":'de '}${s} en BTS SIO${title?' : '+title:''}.`;
+  let h=`Cours ${/^[aeiouyéèêh]/i.test(s)?"d'":'de '}${s} en ${LVL()}${title?' : '+title:''}.`;
   for(const t of terms){if((h+' '+t).length>290)break;h+=(h.endsWith('.')?' Vocabulaire : ':', ')+t}
   return h.endsWith('.')?h:h+'.';
 }
@@ -2229,7 +2231,7 @@ async function makeNotionCards(){
   NF.loading='';renderFlash();
   text=text.trim();if(text.length<60){NF.err='Les cours cochés sont presque vides.';renderFlash();return}
   const titles=P.map(p=>p.title);
-  const prompt=`Tu crées des flashcards de révision pour un élève francophone de BTS SIO, à partir de ses cours de ${t.name||'cours'} copiés depuis Notion ci-dessous.
+  const prompt=`Tu crées des flashcards de révision pour un élève francophone de ${LVL()}, à partir de ses cours de ${t.name||'cours'} copiés depuis Notion ci-dessous.
 Fais environ ${NF.n} cartes qui couvrent TOUT le contenu, réparties sur chaque partie : définitions, notations, règles, formules, méthodes, pièges, exemples.
 Recto : une question courte et précise (pas de oui/non). Verso : la réponse courte, moins de 30 mots, sans répéter la question. Mets en **gras** le mot-clé de la réponse.
 Écris les formules en texte lisible avec des symboles (∀, ∃, ∈, ⇒, ⇔, ∧, ∨, x², √, ≤), jamais en LaTeX. Pour un cours de langue, garde le vocabulaire dans sa langue avec la traduction.
@@ -2624,21 +2626,25 @@ class Transcriber:
                 emit(ev="stopped")
                 return
 
-    def _transcribe(self, audio):
+    def _transcribe(self, audio, st=None):
+        """Transcrit un morceau. st = état de la transcription (langue, consigne, fin du texte précédent, gain) :
+        le micro utilise le sien (self), un fichier venu du téléphone a le sien, pour ne pas se mélanger."""
+        mic = st is None
+        st = self if mic else st
         try:
-            self.gain, self.voice = voice_gain(audio, self.voice)
-            audio = boost(audio, self.gain)
+            st.gain, st.voice = voice_gain(audio, st.voice)
+            audio = boost(audio, st.gain)
             segments, _ = self.model.transcribe(
                 audio, beam_size=1, vad_filter=True,
                 # seuil de détection de la voix abaissé (0,5 par défaut) : une voix lointaine reste moins nette que le bruit de la salle
                 vad_parameters={"min_silence_duration_ms": 500, "threshold": 0.35},
                 condition_on_previous_text=False,
-                language=None if self.lang == "auto" else self.lang,
-                multilingual=self.lang == "auto",
-                initial_prompt=((self.hint + " " + self.tail[-200:]).strip()[-450:]) or None,
+                language=None if st.lang == "auto" else st.lang,
+                multilingual=st.lang == "auto",
+                initial_prompt=((st.hint + " " + st.tail[-200:]).strip()[-450:]) or None,
             )
             parts = []
-            hint = _norm(self.hint)
+            hint = _norm(st.hint)
             for s in segments:
                 t = s.text.strip()
                 if not t or s.no_speech_prob > 0.7 or HALLUCINATIONS.search(t) or looping(t):
@@ -2647,16 +2653,69 @@ class Transcriber:
                 if hint:
                     t = HINT_ECHO.sub("", t).strip()
                     words = set(_norm(t).split())
-                    if not t or (words and words <= set(hint.split()) and ({"bts", "sio", "vocabulaire"} & words)):
+                    if not t or (words and words <= set(hint.split()) and ({"bts", "sio", "vocabulaire", "cours"} & words)):
                         continue
                 parts.append(t)
             text = " ".join(parts).strip()
             if text:
-                emit(ev="text", text=text)
-                self.tail = (self.tail + " " + text)[-400:]
+                if mic:
+                    emit(ev="text", text=text)
+                st.tail = (st.tail + " " + text)[-400:]
+            return text
         except Exception:
             log("Transcription impossible : " + traceback.format_exc())
-            emit(ev="warn", error="Un morceau n'a pas pu être transcrit (voir journal.txt).")
+            if mic:
+                emit(ev="warn", error="Un morceau n'a pas pu être transcrit (voir journal.txt).")
+            return ""
+
+
+def decode_audio(path):
+    """N'importe quel fichier audio (enregistrement du téléphone : m4a, webm, ogg, mp3…) -> 16 kHz mono."""
+    import av
+    import numpy as np
+    out = []
+    with av.open(str(path)) as c:
+        rs = av.AudioResampler(format="flt", layout="mono", rate=SR)
+        for fr in c.decode(c.streams.audio[0]):
+            for r in rs.resample(fr):
+                out.append(r.to_ndarray().reshape(-1))
+        for r in rs.resample(None):
+            out.append(r.to_ndarray().reshape(-1))
+    return np.concatenate(out).astype(np.float32) if out else np.zeros(0, np.float32)
+
+
+FILE_LOCK = threading.Lock()
+
+
+def transcribe_file(tr, job, path, lang="auto", hint=""):
+    """Enregistrement fait au téléphone : transcrit morceau par morceau (le micro du PC passe en priorité)."""
+    from types import SimpleNamespace
+    with FILE_LOCK:
+        keep_awake(True)
+        try:
+            tr.load()
+            for _ in range(900):
+                if tr.model is not None or tr.model_state == "error":
+                    break
+                time.sleep(1)
+            if tr.model is None:
+                raise RuntimeError("le modèle de voix n'a pas pu se charger")
+            audio = decode_audio(path)
+            st = SimpleNamespace(lang=lang or "auto", hint=str(hint or "")[:300], tail="", gain=1.0, voice=0.0)
+            parts, step = [], SR * 30
+            for i in range(0, len(audio), step):
+                while tr.state != "idle":  # un cours s'enregistre sur le PC : il passe d'abord
+                    time.sleep(3)
+                t = tr._transcribe(audio[i:i + step], st)
+                if t:
+                    parts.append(t)
+                emit(ev="file_progress", job=job, done=round(min(1.0, (i + step) / max(1, len(audio))), 3), text=t)
+            emit(ev="file_done", job=job, text=" ".join(parts), minutes=round(len(audio) / SR / 60, 1))
+        except Exception as e:
+            log("Transcription du fichier " + str(path) + " : " + traceback.format_exc())
+            emit(ev="file_done", job=job, error=str(e))
+        finally:
+            keep_awake(False)
 
 
 def _write_opus(audio_i16, path):
@@ -2776,6 +2835,12 @@ def _http(method, path, body=None, timeout=5):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(OLLAMA + path, data=data, method=method, headers={"Content-Type": "application/json"})
     return urllib.request.urlopen(req, timeout=timeout)
+
+
+def set_ai_model(name):
+    global AI_MODEL
+    if name:
+        AI_MODEL = str(name)
 
 
 class LocalAI:
@@ -2936,6 +3001,13 @@ def main():
                 t = threading.Thread(target=finalize, args=(m["folder"],), daemon=True)
                 t.start()
                 FINALIZING.append(t)
+            elif c == "transcribe_file":
+                threading.Thread(target=transcribe_file, daemon=True,
+                                 args=(tr, m.get("job"), m["path"], m.get("lang") or "auto", m.get("hint") or "")).start()
+            elif c == "ai_model":
+                # ordinateur peu puissant : modèle d'IA plus léger (ex. gemma3:1b)
+                set_ai_model(m.get("model"))
+                threading.Thread(target=ai.status, daemon=True).start()
             elif c == "discard":
                 discard()
             elif c == "ai_status":
