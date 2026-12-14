@@ -1,6 +1,6 @@
 -- Cahier Malin : base de données Supabase (téléphone <-> ordinateur d'une même personne).
 -- À coller dans Supabase > SQL Editor > New query, puis « Run ». On peut le relancer sans risque après chaque mise à jour.
--- Règle d'or : chaque compte ne voit et ne modifie QUE ses propres données (Row Level Security).
+-- Règle d'or : chaque compte nea voit et ne modifie QUE ses propres données (Row Level Security).
 
 -- ---------- profil : niveau, filière, réglages ----------
 create table if not exists public.profiles (

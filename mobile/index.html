@@ -107,8 +107,24 @@ const S = { courses: [], profile: { xp: 0, streak: 0, lastDay: null, daily: {} }
 async function load() {
   S.courses = (await idb.all("courses")) || [];
   S.profile = Object.assign(S.profile, (await idb.get("kv", "profile")) || {});
-  S.recs = (await idb.all("recs")) || [];
+  S.recs = myRecs(await idb.all("recs"));
 }
+/* Un téléphone = un compte à la fois : si un autre compte se connecte, ce qui est gardé sur le téléphone
+   (cours, points) est effacé avant, pour ne jamais rien montrer ni envoyer à la mauvaise personne.
+   Les enregistrements pas encore envoyés restent à leur compte (envoyés quand il se reconnecte). */
+async function adoptAccount() {
+  const u = CL.uid(); if (!u) return;
+  if (CL.st.owner && CL.st.owner !== u) {
+    for (const r of (await idb.all("recs")) || []) if (!r.owner) { r.owner = CL.st.owner; await idb.put("recs", r.id, r); }
+    for (const k of (await idb.keys("courses")) || []) await idb.del("courses", k);
+    await idb.del("kv", "profile");
+    S.courses = []; S.profile = { xp: 0, streak: 0, lastDay: null, daily: {} }; S.remoteRecs = [];
+    localStorage.removeItem("cm-guide");
+  }
+  CL.st.owner = u; CL.save();
+  S.recs = myRecs(await idb.all("recs"));
+}
+const myRecs = all => (all || []).filter(r => !r.owner || r.owner === CL.uid());
 async function saveCourse(c, touch) { if (touch !== false) c.updatedAt = Date.now(); await idb.put("courses", c.id, c); scheduleSync(); }
 function saveProfile() { idb.put("kv", "profile", S.profile); scheduleSync(); }
 function addXp(n) {
@@ -196,11 +212,11 @@ function newSegment() {
   const mr = new MediaRecorder(REC.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
   REC.mr = mr;
   const id = REC.course.id + "-" + REC.seg;
-  mr.ondataavailable = e => { if (e.data && e.data.size) { REC.chunks.push(e.data); idb.put("recs", id, { id, courseId: REC.course.id, mime: mr.mimeType || mime, blob: new Blob(REC.chunks, { type: mr.mimeType || mime }), minutes: (Date.now() - REC.segT0) / 60000, partial: true, at: Date.now() }); } };
+  mr.ondataavailable = e => { if (e.data && e.data.size) { REC.chunks.push(e.data); idb.put("recs", id, { id, owner: CL.uid(), courseId: REC.course.id, mime: mr.mimeType || mime, blob: new Blob(REC.chunks, { type: mr.mimeType || mime }), minutes: (Date.now() - REC.segT0) / 60000, partial: true, at: Date.now() }); } };
   mr.onstop = async () => {
     const type = mr.mimeType || mime, blob = new Blob(REC.chunks, { type });
-    await idb.put("recs", id, { id, courseId: REC.course.id, mime: type, blob, minutes: (Date.now() - REC.segT0) / 60000, partial: false, at: Date.now() });
-    S.recs = await idb.all("recs");
+    await idb.put("recs", id, { id, owner: CL.uid(), courseId: REC.course.id, mime: type, blob, minutes: (Date.now() - REC.segT0) / 60000, partial: false, at: Date.now() });
+    S.recs = myRecs(await idb.all("recs"));
     if (REC.on) newSegment(); else recFinished();
   };
   mr.start(10000);   // un morceau toutes les 10 s : rien n'est perdu si l'appli se ferme
@@ -222,7 +238,7 @@ async function recFinished() {
   try { REC.lock && REC.lock.release(); } catch (e) {}
   const c = REC.course; REC.course = null;
   if (c) { c.minutes = Math.round((Date.now() - REC.t0) / 6000) / 10; await saveCourse(c); }
-  S.recs = await idb.all("recs");
+  S.recs = myRecs(await idb.all("recs"));
   toast("Enregistrement gardé ✓ Il part sur ton compte, puis ton ordi le transcrit.", "ok");
   location.hash = c ? "#c/" + c.id : "#home";
   sync();
@@ -230,6 +246,7 @@ async function recFinished() {
 async function sendRecs() {
   // morceaux terminés (et ceux d'un enregistrement coupé net, plus vieux que 30 min) -> compte -> ordinateur
   for (const r of (await idb.all("recs")) || []) {
+    if (r.owner && r.owner !== CL.uid()) continue;   // fait sur un autre compte : attend que ce compte se reconnecte
     if (r.partial && (REC.on || Date.now() - r.at < 30 * 60000)) continue;
     if (!CL.st.pushed[r.courseId] && byId(r.courseId)) continue;   // le cours doit être en ligne avant son audio
     const path = CL.uid() + "/" + r.id + "." + extOf(r.mime);
@@ -240,7 +257,7 @@ async function sendRecs() {
       await idb.del("recs", r.id);
     } finally { S.upload = null; }
   }
-  S.recs = (await idb.all("recs")) || [];
+  S.recs = myRecs(await idb.all("recs"));
 }
 
 /* ---------- écrans ---------- */
@@ -283,6 +300,26 @@ function viewGuide(i) {
   $("#gNext").onclick = () => i < GUIDE.length - 1 ? viewGuide(i + 1) : end();
 }
 
+/* Choisir son mot de passe (première connexion depuis l'invitation, ou mot de passe oublié) */
+function viewPassword(type) {
+  $("#nav").hidden = true;
+  const first = type === "invite" || type === "signup";
+  $("#app").innerHTML = `<h1>${first ? "👋 Bienvenue !" : "🔑 Nouveau mot de passe"}</h1><div class="card">
+    <p>${first ? "Ton compte Cahier Malin est prêt. Choisis ton mot de passe : il te servira sur ton téléphone et sur ton ordinateur." : "Choisis ton nouveau mot de passe."}</p>
+    <p class="small muted">Compte : <b>${esc(CL.st.email)}</b></p>
+    <label for="p1">Mot de passe (8 caractères au moins)</label><input id="p1" type="password" autocomplete="new-password">
+    <label for="p2">Le même, encore une fois</label><input id="p2" type="password" autocomplete="new-password">
+    <button class="main" id="pGo" style="width:100%">Enregistrer mon mot de passe</button></div>`;
+  $("#pGo").onclick = async () => {
+    const a = $("#p1").value, b = $("#p2").value;
+    if (a.length < 8) return toast("Il faut au moins 8 caractères.", "err");
+    if (a !== b) return toast("Les deux mots de passe ne sont pas pareils.", "err");
+    const btn = $("#pGo"); btn.disabled = true;
+    try { await CL.setPassword(a); toast("Mot de passe enregistré ✓", "ok"); location.hash = "#home"; route(); sync(); }
+    catch (e) { toast(/weak|short|characters/i.test(e.message) ? "Mot de passe trop simple : ajoute des chiffres ou des majuscules." : e.message, "err"); btn.disabled = false; }
+  };
+}
+
 function viewLogin() {
   $("#nav").hidden = true;
   $("#app").innerHTML = `<h1>📒 Cahier Malin <span class="badge">bêta</span></h1><div class="card"><p>Connecte-toi avec ton compte : tu retrouves ici les cours, fiches et quiz de ton ordinateur.</p>
@@ -293,7 +330,7 @@ function viewLogin() {
   <p class="small"><button class="btn ghost" id="lLost">Mot de passe oublié ?</button></p></div>
   <p class="small muted">Pas encore de compte ? Demande une invitation à la personne qui t'a donné l'appli.</p>`;
   const cfg = () => { if (!CFG.url) { CL.st.url = $("#lUrl").value.trim(); CL.st.key = $("#lKey").value.trim(); } };
-  $("#lGo").onclick = async () => { cfg(); const b = $("#lGo"); b.disabled = true; try { await CL.login($("#lMail").value, $("#lPass").value); toast("Connecté ✓", "ok"); location.hash = "#home"; route(); sync(); } catch (e) { toast(e.message, "err"); b.disabled = false; } };
+  $("#lGo").onclick = async () => { cfg(); const b = $("#lGo"); b.disabled = true; try { await CL.login($("#lMail").value, $("#lPass").value); await adoptAccount(); toast("Connecté ✓", "ok"); location.hash = "#home"; route(); sync(); } catch (e) { toast(e.message, "err"); b.disabled = false; } };
   $("#lLost").onclick = async () => { cfg(); try { await CL.recover($("#lMail").value.trim()); toast("Lien envoyé : regarde tes e-mails.", "ok"); } catch (e) { toast(e.message, "err"); } };
 }
 
@@ -484,6 +521,15 @@ function viewRec() {
 /* ---------- démarrage ---------- */
 (async () => {
   try { await load(); } catch (e) { toast("Stockage du téléphone indisponible (mode privé ?).", "err"); }
+  // ouverture depuis l'e-mail d'invitation ou « mot de passe oublié » : on choisit son mot de passe
+  if (/access_token=|error_description=/.test(location.hash)) {
+    let r = null;
+    try { r = await CL.fromLink(location.hash); } catch (e) { r = { error: "Pas de réseau : réessaie d'ouvrir le lien de l'e-mail." }; }
+    history.replaceState(null, "", location.pathname + location.search);   // le lien ne reste pas dans l'adresse
+    if (r && r.error) { route(); toast(r.error, "err"); }
+    else if (r) { await adoptAccount(); return viewPassword(r.type); }
+  }
+  if (CL.loggedIn()) await adoptAccount();
   route();
   sync();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

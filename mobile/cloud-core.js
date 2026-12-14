@@ -64,6 +64,28 @@ function CloudCore(box) {
       st.lastPull = ""; st.pushed = {}; st.gone = []; save();
     },
     logout() { st.sess = null; st.lastPull = ""; st.pushed = {}; st.gone = []; save(); },
+    // lien reçu par e-mail (invitation ou mot de passe oublié) : #access_token=…&refresh_token=…&type=invite|recovery
+    // renvoie { type } (connecté), { error } (lien expiré…) ou null (pas un lien de connexion)
+    async fromLink(hash) {
+      const p = new URLSearchParams(String(hash || "").replace(/^#/, ""));
+      if (p.get("error") || p.get("error_description")) {
+        const d = p.get("error_description") || p.get("error");
+        return { error: /expired|invalid/i.test(d + p.get("error_code")) ? "Ce lien a expiré ou a déjà servi. Touche « Mot de passe oublié ? » pour en recevoir un nouveau." : d.replace(/\+/g, " ") };
+      }
+      if (!p.get("access_token")) return null;
+      const at = p.get("access_token");
+      const r = await fetch(base() + "/auth/v1/user", { headers: { apikey: st.key, Authorization: "Bearer " + at } });
+      const u = await r.json().catch(() => ({}));
+      if (!r.ok || !u.id) return { error: "Ce lien ne marche plus. Touche « Mot de passe oublié ? » pour en recevoir un nouveau." };
+      if (st.sess && st.sess.uid !== u.id) { st.lastPull = ""; st.pushed = {}; st.gone = []; }   // autre compte que celui d'avant
+      st.sess = { at, rt: p.get("refresh_token"), exp: Date.now() + (+p.get("expires_in") || 3600) * 1000, uid: u.id };
+      st.email = u.email || st.email;
+      save();
+      return { type: p.get("type") || "magiclink" };
+    },
+    async setPassword(password) {
+      await api("/auth/v1/user", { method: "PUT", body: JSON.stringify({ password }) });
+    },
     async recover(email) {
       const r = await fetch(base() + "/auth/v1/recover", {
         method: "POST", headers: { apikey: st.key, "Content-Type": "application/json" }, body: JSON.stringify({ email }),

@@ -153,6 +153,7 @@ async function cloudFileEvent(m) {
 async function cloudSync(manual) {
   if (CLS.busy || !S.loaded || !CL.loggedIn()) return;
   CLS.busy = true; CLS.err = "";
+  if (!CL.st.owner && CL.uid()) { CL.st.owner = CL.uid(); CL.st.ownerEmail = CL.st.email; CL.save(); }   // compte de cet ordinateur
   try {
     await cloudPull();
     await cloudPush();
@@ -229,6 +230,12 @@ document.getElementById("v-set").addEventListener("click", async e => {
       if (!CL.configured()) { toast("Entre l'adresse du projet et sa clé publique.", "err"); return; }
       b.disabled = true;
       await CL.login(val("clMail"), val("clPass"));
+      // un ordinateur = un compte : ses cours ne partent jamais dans le compte de quelqu'un d'autre
+      if (CL.st.owner && CL.st.owner !== CL.uid()) {
+        CL.logout();
+        throw new Error("Cet ordinateur est relié au compte " + (CL.st.ownerEmail || "de quelqu'un d'autre") + " : ses cours ne peuvent pas partir dans un autre compte.");
+      }
+      CL.st.owner = CL.uid(); CL.st.ownerEmail = CL.st.email; CL.save();
       toast("Connecté ✓ Tes cours partent sur ton compte.", "ok");
       renderSettings();
       cloudSync(true);
