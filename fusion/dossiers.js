@@ -132,6 +132,18 @@ async function syncDocs() {
 setInterval(() => { syncDocs(); }, 60000);
 window.cmSyncDocs = syncDocs;
 
+/* Mes cours\_Corbeille vidée le 30 de chaque mois (le dernier jour en février) pour libérer de la place.
+   Vérifié à l'ouverture puis chaque heure ; appli fermée ce jour-là : c'est fait à la prochaine ouverture. */
+async function trashCheck() {
+  if (!dev.root || !(window.pywebview && window.pywebview.api && window.pywebview.api.empty_trash_if_due)) return;
+  try {
+    const r = await window.pywebview.api.empty_trash_if_due(dev.root);
+    if (r && r.n) toast(`🗑 Corbeille du mois vidée : ${r.n} élément${r.n > 1 ? "s" : ""} supprimé${r.n > 1 ? "s" : ""} (${r.mb} Mo libérés).`, "ok");
+  } catch (e) { console.warn("corbeille", e); }
+}
+setTimeout(trashCheck, 20000);
+setInterval(trashCheck, 3600000);
+
 const dirWait = setInterval(() => {
   if (dirSynced) { clearInterval(dirWait); return; }
   syncFolders().catch(e => console.warn("Mes cours", e));

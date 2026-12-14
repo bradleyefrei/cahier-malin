@@ -268,6 +268,29 @@ class Api:
             log("Documents des cours : " + traceback.format_exc())
             return {}
 
+    def empty_trash_if_due(self, root):
+        """Vide Mes cours\\_Corbeille le 30 de chaque mois (le dernier jour en février), pour libérer de la place.
+        Appli fermée ce jour-là : c'est fait à la prochaine ouverture. La première fois, rien n'est vidé :
+        on attend le prochain 30."""
+        try:
+            from datetime import date
+            due, last = trash_due(date.today()), None
+            state = DATA / "corbeille.json"
+            try:
+                last = json.loads(state.read_text(encoding="utf-8")).get("last")
+            except (OSError, ValueError):
+                state.write_text(json.dumps({"last": due}), encoding="utf-8")
+                return None
+            if last and last >= due:
+                return None
+            n, size = empty_trash(Path(root) / "_Corbeille")
+            state.write_text(json.dumps({"last": due}), encoding="utf-8")
+            log(f"Corbeille vidée ({due}) : {n} élément(s), {size / 1e6:.1f} Mo")
+            return {"n": n, "mb": round(size / 1e6, 1)}
+        except Exception:
+            log("Corbeille : " + traceback.format_exc())
+            return None
+
     # ----- importer des cours (OneNote, Word, PDF, texte) -----
     def import_pick(self):
         r = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
@@ -338,6 +361,34 @@ IMAGE_PROMPT = ("Tu aides un élève de BTS SIO à réviser. Décris en françai
                 "capture d'écran, polycopié, page de cahier…) : ce qu'elle représente, ses éléments et les liens entre eux, et recopie "
                 "le texte important qu'on y lit. Si c'est un schéma, explique ce qu'il montre. Réponds en quelques phrases ou puces, "
                 "sans inventer ce qu'on ne voit pas.")
+
+
+def trash_due(today):
+    """Dernier jour de vidage passé (ou aujourd'hui) : le 30 du mois, le dernier jour de février."""
+    import calendar
+    y, m = today.year, today.month
+    for _ in range(2):
+        day = calendar.monthrange(y, m)[1] if m == 2 else 30
+        if today.year > y or today.month > m or today.day >= day:
+            return f"{y:04d}-{m:02d}-{day:02d}"
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    return f"{y:04d}-{m:02d}-30"
+
+
+def empty_trash(folder):
+    """Supprime pour de bon tout ce qui est dans le dossier corbeille. Renvoie (éléments, octets)."""
+    n, size = 0, 0
+    if not folder.is_dir():
+        return n, size
+    for p in list(folder.iterdir()):
+        try:
+            files = [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
+            b = sum(f.stat().st_size for f in files)
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+            n, size = n + 1, size + b
+        except OSError:
+            log("Corbeille, impossible de supprimer " + p.name + " : " + traceback.format_exc().splitlines()[-1])
+    return n, size
 
 
 def describe_image(path):
