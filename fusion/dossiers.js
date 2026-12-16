@@ -211,7 +211,7 @@ window.cmCourseInfo = (part, word) => {
   return { id: c.id, title: c.title, subject: c.subject, date: c.createdAt, htmlLen: (c.html || "").length,
     docs: Object.fromEntries(Object.entries(c.docs || {}).map(([n, d]) => [n, d.error || (d.inCourse ? "dans le cours" : "texte " + (d.text || "").length)])),
     kitRedo: !!c.kitRedo, notesRedo: !!c.notesRedo, pending: pendingC().includes(c), promptHas: word ? kitPrompt(c).includes(word) : null,
-    recLang: recLang(c), recHint: recHint(c), webTerms: webTerms(c) };
+    recLang: recLang(c), webTerms: webTerms(c) };
 };
 window.cmShowCourse = id => { location.hash = "cours-" + id; };
 window.cmTestWeb = part => { const c = S.courses.find(x => x && x.folder && x.folder.includes(part)); window._web = null;

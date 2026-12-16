@@ -34,7 +34,22 @@ HALLUCINATIONS = re.compile(
 )
 
 
-HINT_ECHO = re.compile(r"^\s*cours d(?:e |')[^.]{0,80}?bts sio\b[^.]{0,120}[.:]?\s*(?:vocabulaire\s*[.:]?)?\s*", re.IGNORECASE)
+# réponses de Whisper quand il n'y a presque rien à entendre
+FILLER = {"", "merci", "merci beaucoup", "merci à tous", "sous titrage st 501"}
+LOW_CUT = 150  # Hz : en dessous, c'est le grondement de la salle et de la table, pas la voix
+SILENCE_WARN = 180  # secondes d'écoute sans aucune parole comprise avant de prévenir
+
+
+def cut_rumble(audio):
+    """Retire les sons très graves (ventilation, table) : sinon c'est le bruit, et non la voix, qui règle l'amplification."""
+    import numpy as np
+    if len(audio) < 2:
+        return audio
+    x = np.fft.rfft(audio)
+    f = np.fft.rfftfreq(len(audio), 1 / SR)
+    return np.fft.irfft(x * np.clip((f - LOW_CUT + 40) / 60, 0, 1), len(audio)).astype(np.float32)
+
+
 VOICE = 0.1 # niveau visé pour la voix (environ -20 dB), celui d'un micro posé près de la bouche
 MAX_GAIN = 31.6  # +30 dB au plus : un micro au fond de la salle capte la prof environ 20 à 30 dB plus bas
 
@@ -144,8 +159,9 @@ class Transcriber:
         self.model_state = "idle"
         self.lock = threading.Lock()
         self.buf, self.buf_len = [], 0
-        self.tail = ""
-        self.hint = ""  # matière, titre et vocabulaire du cours : aide Whisper à bien écrire les termes
+        self.last = ""  # dernière phrase écrite : Whisper répète la même sur du bruit
+        self.unheard = 0.0  # secondes écoutées depuis la dernière parole comprise
+        self.takes = []  # fichiers audio du cours en cours
         self.level = 0.0
         self.gain, self.voice = 1.0, 0.0  # amplification de la voix (micro loin de la prof)
         self.state = "idle"
@@ -194,7 +210,7 @@ class Transcriber:
                 except Exception:
                     pass
         # la jauge montre le son tel que Whisper l'entend, après amplification
-        self.level = float(min(1.0, np.sqrt(np.mean(block ** 2)) * 12 * self.gain))
+        self.level = float(min(1.0, np.sqrt(np.mean(cut_rumble(block) ** 2)) * 12 * self.gain))
         if self.buf_len >= SR * 20:
             self.wake.set()
 
@@ -223,7 +239,9 @@ class Transcriber:
         try:
             import wave
             REC_DIR.mkdir(parents=True, exist_ok=True)
-            w = wave.open(str(REC_DIR / time.strftime("prise_%Y%m%d_%H%M%S.wav")), "wb")
+            take = REC_DIR / time.strftime("prise_%Y%m%d_%H%M%S.wav")
+            w = wave.open(str(take), "wb")
+            self.takes.append(take)
             w.setnchannels(1)
             w.setsampwidth(2)
             w.setframerate(SR)
@@ -316,40 +334,43 @@ class Transcriber:
                 return
 
     def _transcribe(self, audio, st=None):
-        """Transcrit un morceau. st = état de la transcription (langue, consigne, fin du texte précédent, gain) :
-        le micro utilise le sien (self), un fichier venu du téléphone a le sien, pour ne pas se mélanger."""
+        """Transcrit un morceau. st = état de la transcription (langue, dernière phrase, gain) :
+        le micro utilise le sien (self), un fichier venu du téléphone a le sien, pour ne pas se mélanger.
+        Pas de consigne ni de texte précédent donnés à Whisper (initial_prompt) : dès que la voix est faible,
+        il les recopie ou invente une phrase en boucle au lieu de se taire."""
         mic = st is None
         st = self if mic else st
         try:
+            seconds = len(audio) / SR
+            audio = cut_rumble(audio)
             st.gain, st.voice = voice_gain(audio, st.voice)
             audio = boost(audio, st.gain)
             segments, _ = self.model.transcribe(
                 audio, beam_size=1, vad_filter=True,
                 # seuil de détection de la voix abaissé (0,5 par défaut) : une voix lointaine reste moins nette que le bruit de la salle
                 vad_parameters={"min_silence_duration_ms": 500, "threshold": 0.35},
-                condition_on_previous_text=False,
+                condition_on_previous_text=False, temperature=[0.0, 0.4],
                 language=None if st.lang == "auto" else st.lang,
                 multilingual=st.lang == "auto",
-                initial_prompt=((st.hint + " " + st.tail[-200:]).strip()[-450:]) or None,
             )
             parts = []
-            hint = _norm(st.hint)
             for s in segments:
-                t = s.text.strip()
-                if not t or s.no_speech_prob > 0.7 or HALLUCINATIONS.search(t) or looping(t):
+                t, n = s.text.strip(), _norm(s.text)
+                if n in FILLER or n == st.last or s.no_speech_prob > 0.7 or s.compression_ratio > 2.4 or HALLUCINATIONS.search(t) or looping(t):
                     continue
-                # sur un passage presque muet, Whisper recopie parfois la consigne (« Cours de … en BTS SIO. Vocabulaire »)
-                if hint:
-                    t = HINT_ECHO.sub("", t).strip()
-                    words = set(_norm(t).split())
-                    if not t or (words and words <= set(hint.split()) and ({"bts", "sio", "vocabulaire", "cours"} & words)):
-                        continue
+                st.last = n
                 parts.append(t)
             text = " ".join(parts).strip()
-            if text:
-                if mic:
+            if mic:
+                if text:
+                    self.unheard = 0.0
                     emit(ev="text", text=text)
-                st.tail = (st.tail + " " + text)[-400:]
+                else:
+                    self.unheard += seconds
+                    if self.unheard >= SILENCE_WARN and self.state == "listening":
+                        self.unheard = -420.0  # au plus une alerte toutes les 10 minutes
+                        emit(ev="warn", error="Le micro n'entend aucune parole depuis quelques minutes. "
+                             "Si la prof parle, rapproche le micro d'elle.")
             return text
         except Exception:
             log("Transcription impossible : " + traceback.format_exc())
@@ -376,7 +397,7 @@ def decode_audio(path):
 FILE_LOCK = threading.Lock()
 
 
-def transcribe_file(tr, job, path, lang="auto", hint=""):
+def transcribe_file(tr, job, path, lang="auto"):
     """Enregistrement fait au téléphone : transcrit morceau par morceau (le micro du PC passe en priorité)."""
     from types import SimpleNamespace
     with FILE_LOCK:
@@ -390,7 +411,7 @@ def transcribe_file(tr, job, path, lang="auto", hint=""):
             if tr.model is None:
                 raise RuntimeError("le modèle de voix n'a pas pu se charger")
             audio = decode_audio(path)
-            st = SimpleNamespace(lang=lang or "auto", hint=str(hint or "")[:300], tail="", gain=1.0, voice=0.0)
+            st = SimpleNamespace(lang=lang or "auto", last="", gain=1.0, voice=0.0)
             parts, step = [], SR * 30
             for i in range(0, len(audio), step):
                 while tr.state != "idle":  # un cours s'enregistre sur le PC : il passe d'abord
@@ -452,11 +473,12 @@ def _free(folder, stem, ext):
 FINALIZING = []  # rangements d'audio en cours
 
 
-def finalize(folder):
-    """Assemble les prises du micro en un seul fichier audio dans le dossier du cours."""
+def finalize(folder, takes=None):
+    """Assemble les prises du micro en un seul fichier audio dans le dossier du cours.
+    takes = celles de ce cours ; sans elles, toutes celles restées en attente (bouton « Le ranger » des Réglages)."""
     import wave
     import numpy as np
-    parts = sorted(REC_DIR.glob("prise_*.wav")) if REC_DIR.exists() else []
+    parts = [p for p in takes if p.exists()] if takes is not None else sorted(REC_DIR.glob("prise_*.wav")) if REC_DIR.exists() else []
     if not parts:
         emit(ev="audio", ok=False, error="Aucune prise audio à ranger.")
         return
@@ -681,18 +703,18 @@ def main():
                     tr.load()
             elif c == "start":
                 tr.configure(m.get("model"), m.get("lang"))
-                tr.hint = str(m.get("hint") or "")[:300]
-                tr.tail = ""
+                tr.last, tr.unheard = "", 0.0
                 tr.start(m.get("mic"))
             elif c == "stop":
                 tr.stop()
             elif c == "finalize":
-                t = threading.Thread(target=finalize, args=(m["folder"],), daemon=True)
+                takes, tr.takes = tr.takes, []
+                t = threading.Thread(target=finalize, args=(m["folder"], None if m.get("all") else takes), daemon=True)
                 t.start()
                 FINALIZING.append(t)
             elif c == "transcribe_file":
                 threading.Thread(target=transcribe_file, daemon=True,
-                                 args=(tr, m.get("job"), m["path"], m.get("lang") or "auto", m.get("hint") or "")).start()
+                                 args=(tr, m.get("job"), m["path"], m.get("lang") or "auto")).start()
             elif c == "ai_model":
                 # ordinateur peu puissant : modèle d'IA plus léger (ex. gemma3:1b)
                 set_ai_model(m.get("model"))

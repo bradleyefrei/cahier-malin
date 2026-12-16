@@ -109,7 +109,7 @@ async function cloudRecordings() {
     if (!r || r.error) { await CL.patchRecording(row.id, { status: "uploaded", error: (r && r.error) || "téléchargement impossible" }); continue; }
     CLS.files[row.id] = { row, c, path: r.path, done: 0, parts: [] };
     toast("📱 Enregistrement du téléphone reçu (« " + (c.title || c.subject || "cours") + " ») : transcription en cours…", "ok");
-    send({ cmd: "transcribe_file", job: row.id, path: r.path, lang: recLang(c), hint: recHint(c) });
+    send({ cmd: "transcribe_file", job: row.id, path: r.path, lang: recLang(c) });
     return;
   }
 }
