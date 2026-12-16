@@ -23,7 +23,7 @@ function ddContain(a, b) {
   return n / small.size;
 }
 function ddText(c) { return plainOf(c.html || "") || c.raw || ""; }
-function ddScore(c) { return (c.kit ? 4 : 0) + (c.notion && c.notion.url ? 2 : 0) + (c.notes ? 1 : 0) + ddText(c).length / 1e6; }
+function ddScore(c) { return (c.dayTitles ? 16 : 0) + (c.kit ? 4 : 0) + (c.notion && c.notion.url ? 2 : 0) + (c.notes ? 1 : 0) + ddText(c).length / 1e6; }
 
 function ddSources(c) {
   const src = (c.imported && c.imported.from) || "";
@@ -74,9 +74,11 @@ function mergeCourses2(keep, drop) {
   // copie de sécurité du cours retiré, puis suppression
   Store.put("merged-" + drop.id, Object.assign({}, drop, { kind: "merged-backup", mergedInto: keep.id, at: today() }));
   clearTimeout(timers[drop.id]);
-  try { trashFolder(drop); } catch (e) {}
   Store.del(drop.id);
   S.courses = S.courses.filter(x => x !== drop);
+  // copie rangée dans le même dossier qu'un cours gardé : ce dossier (et son audio) reste où il est
+  const fk = s => String(s || "").normalize("NFC").toLowerCase();
+  if (!S.courses.some(c => fk(c.folder) === fk(drop.folder))) { try { trashFolder(drop); } catch (e) {} }
 }
 
 function dedupeCourses() {

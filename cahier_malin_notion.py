@@ -53,7 +53,7 @@ def build_page():
     # le bloc { … } du script principal, pour voir ses variables (S, D, dev…) qui n'existent qu'à l'intérieur
     # + compte en ligne (téléphone <-> ordi) : cloud-core.js est le même fichier que celui de l'appli téléphone
     auto = "\n".join((BASE / f).read_text(encoding="utf-8") for f in (
-        "fusion/import-cours.js", "fusion/exams.js", "fusion/persist.js", "fusion/dedupe.js", "fusion/dossiers.js",
+        "fusion/import-cours.js", "fusion/exams.js", "fusion/persist.js", "fusion/dedupe.js", "fusion/dossiers.js", "fusion/jours.js",
         "mobile/cloud-core.js", "fusion/cloud.js"))
     start = html.find("<script>\n{")
     end = html.find("\n}\n</script>", start)
@@ -294,6 +294,24 @@ class Api:
             log("Documents des cours : " + traceback.format_exc())
             return {}
 
+    def absorb_folder(self, root, src, dst):
+        """Cours réunis par jour : l'audio et les documents du dossier src vont dans dst. Renvoie {ancien nom: nouveau nom}."""
+        root = Path(root)
+        a, b, names = root / src, root / dst, {}
+        if not a.is_dir() or importeur._key(src) == importeur._key(dst):
+            return names
+        b.mkdir(parents=True, exist_ok=True)
+        for f in sorted(a.iterdir()):
+            if not f.is_file() or f.name.lower() in importeur.OWN_FILES or f.name.startswith(("~$", ".")):
+                continue
+            to, n = b / f.name, 2
+            while to.exists():
+                to = b / f"{f.stem} {n}{f.suffix}"
+                n += 1
+            shutil.move(str(f), str(to))
+            names[f.name] = to.name
+        return names
+
     def empty_trash_if_due(self, root):
         """Vide Mes cours\\_Corbeille le 30 de chaque mois (le dernier jour en février), pour libérer de la place.
         Appli fermée ce jour-là : c'est fait à la prochaine ouverture. La première fois, rien n'est vidé :
@@ -411,7 +429,7 @@ AUDIO_EXT = {".ogg", ".opus", ".wav", ".m4a", ".mp3", ".webm", ".aac"}
 def _trash_targets():
     """Nom de dossier -> dossiers (relatifs à Mes cours) des cours encore dans l'appli. Un cours fusionné avec un autre
     (copie « merged-… ») renvoie vers le dossier du cours qui l'a absorbé."""
-    by_id, merged = {}, []
+    by_id, merged, ids = {}, [], {}
     for p in DB_DIR.glob("*.json"):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
@@ -421,11 +439,17 @@ def _trash_targets():
             by_id[p.stem] = d["folder"]
         elif d.get("kind") == "merged-backup" and d.get("folder"):
             merged.append((d["folder"], d.get("mergedInto")))
+        if d.get("kind") == "merged-backup" and d.get("mergedInto"):
+            ids[p.stem[len("merged-"):]] = d["mergedInto"]
     names, titles = {}, {}
     for f in by_id.values():
         names.setdefault(Path(f).name.lower(), []).append(f)
         titles.setdefault(_title_key(Path(f).name), []).append(f)
     for f, into in merged:
+        for _ in range(20):  # cours réuni dans un cours lui-même réuni ensuite : on suit jusqu'au dernier
+            if into in by_id or into not in ids:
+                break
+            into = ids[into]
         if into in by_id:
             names.setdefault(Path(f).name.lower(), []).append(by_id[into])
     return names, titles

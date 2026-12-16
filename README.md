@@ -37,6 +37,7 @@ Le modèle Whisper `small` (~460 Mo) se télécharge au premier enregistrement. 
 | `fusion/index.html` | L'interface (page de la fusion, écrite au départ pour claude.ai). Adaptée : sans Notion, cours horizontaux, suppression, import, examens. |
 | `fusion/claude-shim.js` | Remplace les fonctions de claude.ai que la page demande avec `claude.use(...)` : stockage, disque, processus, fichiers, notifications. |
 | `fusion/dossiers.js` | À l'ouverture : retrouve les cours de `Mes cours` (sans doublon) et prépare les fiches manquantes. Inséré dans le script principal de la page au lancement, comme les autres `fusion/*.js`. |
+| `fusion/jours.js` | Un seul cours par jour et par matière : textes, fiches, flashcards, quiz, audio et documents réunis, à l'ouverture puis chaque minute. Les cours d'origine sont gardés en copie (`merged-…` dans `fusion-db`). |
 | `fusion/moteur.py` | Moteur local lancé par la page : micro + Whisper, compression Opus, Ollama (dialogue en JSON par lignes). |
 | `cahier_malin_notion.py` | Point d'entrée : fenêtre pywebview (port local 47822), pont Python pour le stockage et le disque, construit `fusion/_app.html`. |
 | `fusion/import-cours.js` | Bouton « Importer des cours » sur Mes cours. |

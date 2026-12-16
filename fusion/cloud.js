@@ -99,7 +99,7 @@ async function cloudRecordings() {
   if (Object.keys(CLS.files).length) return;   // un à la fois
   const rows = (await CL.recordings("uploaded")) || [];
   for (const row of rows) {
-    const c = S.courses.find(x => x.id === row.course_id);
+    const c = dayCourse(row.course_id);
     if (!c) continue;   // le cours n'est pas encore arrivé : à la minute suivante
     await CL.patchRecording(row.id, { status: "processing", error: null });
     let dir;

@@ -119,6 +119,7 @@ async function syncFolders() {
     try { if (checkNotesRedo(c)) saveCourse(c, true); } catch (e) {}
   }
   await mergeSubjects();
+  await groupDays();   // un seul cours par jour et par matière (jours.js)
   await syncDocs();
   // fiches tout de suite pour les cours qui n'en ont pas encore
   setTimeout(() => { try { if (pendingC().length) autoRun(true); } catch (e) {} }, 4000);
@@ -175,7 +176,7 @@ async function syncDocs() {
   } catch (e) { console.warn("documents des cours", e); return 0; }
   finally { docsBusy = false; }
 }
-setInterval(() => { mergeSubjects().then(() => syncDocs()); }, 60000);
+setInterval(() => { mergeSubjects().then(() => groupDays()).then(() => syncDocs()); }, 60000);
 window.cmSyncDocs = syncDocs;
 
 /* Mes cours\_Corbeille vidée le 30 de chaque mois (le dernier jour en février) pour libérer de la place.
